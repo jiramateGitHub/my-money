@@ -404,3 +404,4 @@ strong { font-weight:650; }
 .budget-progress::-webkit-progress-value,.budget-detail progress::-webkit-progress-value,.category-breakdown progress::-webkit-progress-value { background:currentColor;border-radius:6px; }
 .budget-progress::-moz-progress-bar,.budget-detail progress::-moz-progress-bar,.category-breakdown progress::-moz-progress-bar { background:currentColor;border-radius:6px; }
 @media(max-width:600px) { .forecast-hero { padding:15px; } .overview-refresh { gap:6px; } .overview-refresh .button { min-height:40px; } }
+.data-actions { display:flex;flex-wrap:wrap;gap:8px;margin-top:10px; } .data-actions>.button { flex:1 1 auto; } .editor .schedule-scroll td { max-width:240px;white-space:normal;overflow-wrap:anywhere; }

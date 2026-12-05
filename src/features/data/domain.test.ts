@@ -1,0 +1,35 @@
+import { describe,it,expect } from 'vitest'
+import { Timestamp } from 'firebase/firestore'
+import { seedWorkspace } from '../settings/schema'
+import { makeFields } from '../transactions/domain'
+import type { Entry } from '../transactions/domain'
+import { auditNew,emptyPlanning } from '../planning/domain'
+import { parseCsv,tripRows,previewImport,parseBackup,serializeBackup,canonical,backupRows,validateBackup } from './domain'
+import type { Backup,SourceRow } from './domain'
+import { restorePreview } from './repository'
+const today='2026-12-10',ws=seedWorkspace('2026-12')
+const source:SourceRow={row:9,sourceId:'test-1',date:'10/12/2569',title:'QA_TEST meal',category:'อาหาร',status:'จ่ายแล้ว',amount:'1,250.50',note:'test'}
+function row(id='one',changes:Partial<Entry>={}):Entry{
+ return {...auditNew(),...makeFields({type:'expense',title:'QA_TEST',date:'2026-12-09',amountMinor:100,categoryId:'food',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',note:''},ws,undefined,today),id,deletedAt:null,...changes}
+}
+function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup',schemaVersion:1,exportedAt:'2026-12-10T00:00:00.000Z',workspace:ws,planning:{...emptyPlanning(),financeHistory:[]},transactions}}
+const csv='\uFEFFtitle\r\nnotes\r\nวันที่,รายการ,หมวดหมู่,สถานะ,จำนวนเงิน,transactionIds,หมายเหตุ\r\n10/12/2569,"QA, meal",อาหาร,จ่ายแล้ว,"1,250.50",test-1,"line 1\nline ""2"""'
+describe('private Excel CSV import',()=>{
+ it('parses BOM, metadata, quotes, embedded line breaks and header',()=>{const [r]=tripRows(csv);expect(r.title).toBe('QA, meal');expect(r.note).toBe('line 1\nline "2"');expect(r.sourceId).toBe('test-1')})
+ it('rejects a wrong sheet and malformed quotes',()=>{expect(()=>tripRows('month,total\n2026-12,12')).toThrow();expect(()=>parseCsv('"unclosed')).toThrow()})
+ it('normalizes Buddhist date, currency and stable identity',async()=>{const [a]=await previewImport([source],{'อาหาร':'food'},ws,[],today);const [b]=await previewImport([{...source,title:'edited'}],{'อาหาร':'food'},ws,[],today);expect(a.fields?.amountMinor).toBe(125050);expect(a.fields?.date).toBe(today);expect(a.id).toBe(b.id)})
+ it('accepts Excel serial dates',async()=>{const [r]=await previewImport([{...source,date:'46000'}],{'อาหาร':'food'},ws,[],today);expect(r.fields?.date).toBe('2025-12-09')})
+ it('rejects invalid amount, date, missing ID, unknown status, future settled, card categories',async()=>{const rows=[{...source,amount:'1,2'},{...source,date:'31/02/2026'},{...source,sourceId:''},{...source,status:'unknown'},{...source,date:'2027-01-01'},{...source,category:'บัตรเครดิต'}];const r=await previewImport(rows,{'อาหาร':'food','บัตรเครดิต':'food'},ws,[],today);expect(r.every(r=>!r.fields&&r.issue)).toBe(true)})
+ it('requires explicit mapping and accepts known pending',async()=>{expect((await previewImport([source],{},ws,[],today))[0].fields).toBeUndefined();const r=await previewImport([{...source,status:'ยังไม่จ่าย',date:'2027-01-01'}],{'อาหาร':'food'},ws,[],today);expect(r[0].fields?.planningRelevant).toBe(true)})
+ it('skips source reimport even if deleted or changed',async()=>{const [r]=await previewImport([source],{'อาหาร':'food'},ws,[],today);const e=row(r.id,{...r.fields,deletedAt:Timestamp.now(),planningRelevant:false});expect((await previewImport([{...source,amount:'2'}],{'อาหาร':'food'},ws,[e],today))[0].fields).toBeUndefined()})
+ it('skips ambiguous matching and duplicate rows',async()=>{const e=row('other',{date:today,title:source.title,amountMinor:125050});expect((await previewImport([source],{'อาหาร':'food'},ws,[e],today))[0].fields).toBeUndefined();const r=await previewImport([source,{...source,row:10,sourceId:'test-2'}],{'อาหาร':'food'},ws,[],today);expect(r.filter(r=>r.fields)).toHaveLength(1)})
+})
+describe('backup / non-destructive restore',()=>{
+ it('roundtrips Timestamp nanoseconds and deleted history',()=>{const b=backup([row('one',{createdAt:new Timestamp(123,456789123),deletedAt:Timestamp.now()})]);expect(canonical(parseBackup(serializeBackup(b)))).toBe(canonical(b))})
+ it('rejects schema mismatch and broken references',()=>{expect(()=>parseBackup(serializeBackup({...backup(),schemaVersion:2} as unknown as Backup))).toThrow();expect(()=>validateBackup(backup([row('one',{categoryId:'missing'})]),today)).toThrow();expect(()=>validateBackup(backup([row('one',{occurrenceId:'missing',planningRelevant:true})]),today)).toThrow()})
+ it('rejects duplicate document IDs',()=>expect(()=>validateBackup(backup([row('one'),row('one')]),today)).toThrow())
+ it('restores only missing docs, allows identical retry',()=>{const b=backup([row()]);expect(restorePreview(b,backup()).map(r=>r.path)).toEqual(['transactions/one']);expect(restorePreview(b,b)).toEqual([])})
+ it('rejects conflicting and extraneous target documents',()=>{const e=row();expect(()=>restorePreview(backup([e]),backup([{...e,amountMinor:2}]))).toThrow();expect(()=>restorePreview(backup(),backup([e]))).toThrow()})
+ it('allows changed config only on pristine bootstrap',()=>{const b=backup();b.workspace={...ws,finance:{...ws.finance,salaryMinor:1000}};expect(restorePreview(b,backup()).map(r=>r.path)).toEqual(['configs/finance']);expect(()=>restorePreview(b,backup([row()]))).toThrow()})
+ it('does not include duplicate planning entries in serialized backup',()=>{const b=backup();b.planning.entries=[row()];expect(JSON.parse(serializeBackup(b)).planning).not.toHaveProperty('entries');expect(backupRows(b).length).toBe(5)})
+})

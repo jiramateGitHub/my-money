@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy,Suspense,useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Editor } from '../../components/Editor'
 import { DatePicker } from '../../components/DatePicker'
@@ -12,6 +12,8 @@ import { saveWorkspace } from './repository'
 import { methodKinds, methodLabels, validateChange } from './schema'
 import type { Category, Change, Finance, PaymentMethod, Workspace } from './schema'
 import { workspaceKey } from './useWorkspace'
+
+const DataPanel=lazy(()=>import('../data/DataPanel'))
 
 type Save = (change: Change) => Promise<void>
 const ordered = <T extends {sortOrder:number;name:string}>(items:T[]) => [...items].sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name,'th'))
@@ -143,7 +145,7 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
           <button className="button wide" type="button" disabled={refreshing} onClick={()=>setEdit({kind:'finance'})}>แก้ไขสมมติฐาน</button>
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Settings size={20}/></span><div><h2>การแสดงผล</h2><p className="small muted">ภาษาไทย · บาท (THB)</p></div></div><button className="icon-button" aria-label="แก้ไขการแสดงผล" onClick={()=>setEdit({kind:'preferences'})} disabled={refreshing}><Pencil size={17}/></button></div><div className="setting-line"><span><CalendarDays size={18}/>ช่วงคาดการณ์</span><strong>{data.preferences.forecastMonths} เดือน</strong></div></section>
-        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2><p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p><p className="small muted">นำเข้าและสำรองข้อมูลจะเปิดใน Phase 5</p><Link className="button wide" to="/reports">เปิดรายงาน</Link></section>
+        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2><p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p><Link className="button wide" to="/reports">เปิดรายงาน</Link></section><Suspense fallback={<section className="panel state-box">กำลังโหลดเครื่องมือจัดการข้อมูล…</section>}><DataPanel uid={uid} workspace={data}/></Suspense>
       </div>
     </div>
     {edit?.kind==='category'&&<CategoryEditor value={edit.value} isNew={edit.isNew} data={data} save={save} onClose={close}/>}
