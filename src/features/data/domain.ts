@@ -88,7 +88,7 @@ const dateFrom=(value:string)=>{
  if(m){let y=Number(m[3]);if(y>=2500&&y<=2700)y-=543;v=y+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')}
  return isoDate.parse(v)
 }
-export type SourceRow={row:number;sourceId:string;date:string;title:string;category:string;status:string;amount:string;note:string}
+export type SourceRow={row:number;sourceId:string;date:string;title:string;category:string;status:string;amount:string;note:string;allowSameFingerprint?:boolean}
 export function tripRows(csv:string):SourceRow[]{
  const rows=parseCsv(csv)
  const required=['วันที่','รายการ','หมวดหมู่','สถานะ','จำนวนเงิน','transactionIds']
@@ -98,13 +98,18 @@ export function tripRows(csv:string):SourceRow[]{
  if(new Set(keys.filter(Boolean)).size!==keys.filter(Boolean).length)throw Error('ชื่อคอลัมน์ซ้ำ')
  return rows.slice(header+1).map((r,i)=>({r,i})).filter(({r})=>r.some(s=>s.trim())).map(({r,i})=>{
   const get=(k:string)=>r[keys.indexOf(k)]?.trim()??''
-  return {row:header+i+2,sourceId:get('transactionIds'),date:get('วันที่'),title:get('รายการ'),category:get('หมวดหมู่'),status:get('สถานะ'),amount:get('จำนวนเงิน'),note:[get('หมายเหตุ'),get('ชื่อทริป')?'ทริป: '+get('ชื่อทริป'):''].filter(Boolean).join(' · ')}
+  return {row:header+i+2,sourceId:get('transactionIds'),date:get('วันที่'),title:get('รายการ'),category:get('หมวดหมู่'),status:get('สถานะ'),amount:get('จำนวนเงิน'),note:[get('หมายเหตุ'),get('ชื่อทริป')?'ทริป: '+get('ชื่อทริป'):''].filter(Boolean).join(' · '),allowSameFingerprint:get('ยืนยันแยกรายการ')==='ใช่'}
  })
 }
-export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string}
+export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string;warning?:string}
 export const fingerprint=(e:Pick<EntryFields,'date'|'type'|'title'|'amountMinor'>)=>[e.date,e.type,normalizeTitle(e.title),e.amountMinor].join('|')
+export function suggestedMapping(rows:SourceRow[],ws:Workspace):Record<string,string>{
+ const active=ws.categories.items.filter(c=>c.type==='expense'&&!c.archived&&c.purpose!=='credit')
+ return Object.fromEntries([...new Set(rows.map(r=>r.category))].map(name=>[name,active.find(c=>normalizeTitle(c.name)===normalizeTitle(name))?.id??'']))
+}
 export async function previewImport(rows:SourceRow[],mapping:Record<string,string>,ws:Workspace,existing:Entry[],today=bangkokToday()):Promise<ImportRow[]>{
- const known=new Map(existing.map(e=>[e.id,e])),seen=new Set<string>(),matches=new Set(existing.map(fingerprint))
+ const known=new Map(existing.map(e=>[e.id,e])),seen=new Set<string>(),matches=new Map<string,(string|null)[]>()
+ for(const e of existing){const key=fingerprint(e);matches.set(key,[...(matches.get(key)??[]),e.importKey])}
  return Promise.all(rows.map(async source=>{
   try{
    if(!source.sourceId||source.sourceId.length>300||/[,;\s]/.test(source.sourceId))throw Error('รหัสต้นทางว่างหรือหลายรายการ — ตรวจเอง')
@@ -123,7 +128,10 @@ export async function previewImport(rows:SourceRow[],mapping:Record<string,strin
  })).then(results=>results.map(r=>{
   if(!r.fields)return r
   const key=fingerprint(r.fields)
-  if(seen.has(r.id)||matches.has(key))return {...r,fields:undefined,issue:'อาจซ้ำกับรายการเดิมหรือแถวในไฟล์ — ข้ามเพื่อตรวจเอง'}
-  seen.add(r.id);matches.add(key);return r
+  const matchesForKey=matches.get(key)??[]
+  const sameFingerprintAllowed=r.source.allowSameFingerprint&&matchesForKey.every(k=>k?.startsWith('trip-v1:')&&k!==r.fields!.importKey)
+  if(seen.has(r.id)||matchesForKey.length&&!sameFingerprintAllowed)return {...r,fields:undefined,issue:'อาจซ้ำกับรายการเดิมหรือแถวในไฟล์ — ข้ามเพื่อตรวจเอง'}
+  seen.add(r.id);matches.set(key,[...matchesForKey,r.fields.importKey])
+  return r.source.allowSameFingerprint?{...r,warning:'ชื่อ/วันที่/ยอดตรงกัน แต่รหัสต้นทางต่างกัน — ตรวจว่าเป็นคนละรายการ'}:r
  }))
 }

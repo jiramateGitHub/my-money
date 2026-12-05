@@ -6,7 +6,7 @@ import { queryClient } from '../../lib/queryClient'
 import { dataError } from '../../lib/errors'
 import { money } from '../../lib/money'
 import type { Workspace } from '../settings/schema'
-import { serializeBackup,parseBackup,tripRows,previewImport } from './domain'
+import { serializeBackup,parseBackup,tripRows,previewImport,suggestedMapping } from './domain'
 import type { Backup,ImportRow,SourceRow } from './domain'
 import { readBackup,restorePreview,restoreBackup,importRows } from './repository'
 function download(b:Backup){
@@ -22,13 +22,14 @@ function DataDialog({uid,workspace,mode,onClose,onDone}:{uid:string;workspace:Wo
  const categories=workspace.categories.items.filter(c=>c.type==='expense'&&!c.archived&&c.purpose!=='credit')
  const names=[...new Set(rows.map(r=>r.category))]
  const selected=preview?.filter(r=>r.fields&&!excluded.includes(r.source.row))??[]
+ const pending=selected.filter(r=>r.fields?.status==='pending')
  function reset(){setPreview(null);setSaved(false);setConfirmed(false);setBackup(null);setExcluded([]);setShowAll(false);setSource(null)}
  async function choose(file:File){
   setBusy(true);setIssue('');reset();setRows([]);setMapping({})
   try{
    const text=await fileText(file)
    if(mode==='restore'){const next=parseBackup(text),old=await readBackup(uid);setCount(restorePreview(next,old).length);setBackup(old);setSource(next)}
-   else{const data=tripRows(text);if(!data.length||data.length>5000)throw Error('รองรับ 1–5,000 แถวต่อไฟล์');setRows(data)}
+   else{const data=tripRows(text);if(!data.length||data.length>5000)throw Error('รองรับ 1–5,000 แถวต่อไฟล์');setRows(data);setMapping(suggestedMapping(data,workspace))}
   }catch(e){setIssue(dataError(e))}finally{setBusy(false)}
  }
  async function prepare(){
@@ -45,13 +46,13 @@ function DataDialog({uid,workspace,mode,onClose,onDone}:{uid:string;workspace:Wo
  <div className="form-stack">
  <p className="small muted">{mode==='import'?'เฉพาะรายจ่ายทั่วไป ไม่สร้างแผนหรือใบแจ้งยอด ข้ามยอดซื้อบัตร หนี้ และรายการกำกวม':'พื้นที่ใหม่หรือไฟล์ชุดเดิมเท่านั้น ปิดแท็บอื่น หากขัดข้องให้กู้คืนไฟล์เดิมต่อก่อนใช้งาน'}</p>
  <label className="field">เลือกไฟล์<input type="file" accept={mode==='import'?'.csv,text/csv':'.json,application/json'} disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void choose(f)}}/></label>
- {rows.length>0&&<><h3>จับคู่หมวดหมู่ ({rows.length} แถว)</h3>{names.map(name=><SearchSelect key={name} label={name||'ไม่ระบุหมวด'} value={mapping[name]??''} disabled={busy||/บัตรเครดิต|สินเชื่อ|ผ่อน|หนี้/i.test(name)} options={[{value:'',label:'ข้าม / ยังไม่ทราบ'},...categories.map(c=>({value:c.id,label:c.name}))]} onChange={id=>{reset();setMapping(old=>({...old,[name]:id}))}}/>)}<button type="button" className="button" disabled={busy||!Object.values(mapping).some(Boolean)} onClick={()=>void prepare()}>ตรวจตัวอย่างและรายการซ้ำ</button></>}
+ {rows.length>0&&<><h3>จับคู่หมวดหมู่ ({rows.length} แถว)</h3><p className="small muted">เลือกชื่อหมวดที่ตรงกันให้อัตโนมัติ กรุณาตรวจ Mapping ก่อนนำเข้า</p>{names.map(name=><SearchSelect key={name} label={name||'ไม่ระบุหมวด'} value={mapping[name]??''} disabled={busy||/บัตรเครดิต|สินเชื่อ|ผ่อน|หนี้/i.test(name)} options={[{value:'',label:'ข้าม / ยังไม่ทราบ'},...categories.map(c=>({value:c.id,label:c.name}))]} onChange={id=>{reset();setMapping(old=>({...old,[name]:id}))}}/>)}<button type="button" className="button" disabled={busy||!Object.values(mapping).some(Boolean)} onClick={()=>void prepare()}>ตรวจตัวอย่างและรายการซ้ำ</button></>}
  {busy&&<p role="status">กำลังตรวจข้อมูล…</p>}{issue&&<p role="alert" className="error-text">{issue}</p>}
- {preview&&<><div className="suggestion"><div><strong>{selected.length} รายการพร้อมนำเข้า</strong><p className="small">ข้าม / ไม่เลือก {preview.length-selected.length} แถว · รวม {money(selected.reduce((a,r)=>a+(r.fields?.amountMinor??0),0))}</p></div></div><p className="small muted">ตรวจทุกแถวก่อนยืนยัน รายการที่อาจซ้ำหรือไม่ชัดเจนจะข้าม (รวมรายการที่เคยลบ)</p>
- <div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตัวอย่างนำเข้า"><table><thead><tr><th>แถว</th><th>รายการ</th><th>ยอด</th><th>ผลตรวจ</th></tr></thead><tbody>{(showAll?preview:preview.slice(0,20)).map(r=><tr key={r.source.row}><td>{r.source.row}</td><td>{r.source.title}<p className="small muted">{r.fields?.date??r.source.date}</p></td><td>{r.fields?money(r.fields.amountMinor):r.source.amount}</td><td>{r.fields?<label className="checkline"><input type="checkbox" aria-label={'นำเข้าแถว '+r.source.row} checked={!excluded.includes(r.source.row)} onChange={e=>{setConfirmed(false);setExcluded(old=>e.target.checked?old.filter(n=>n!==r.source.row):[...old,r.source.row])}}/>นำเข้า</label>:r.issue}</td></tr>)}</tbody></table></div>
+ {preview&&<><div className="suggestion"><div><strong>{selected.length} รายการพร้อมนำเข้า</strong><p className="small">ข้าม / ไม่เลือก {preview.length-selected.length} แถว · รวม {money(selected.reduce((a,r)=>a+(r.fields?.amountMinor??0),0))}</p></div></div><p className="small muted">เสร็จสิ้น {selected.length-pending.length} รายการ · รอดำเนินการ {pending.length} รายการ ({money(pending.reduce((a,r)=>a+(r.fields?.amountMinor??0),0))})</p><p className="small muted">ตรวจทุกแถวก่อนยืนยัน รายการที่อาจซ้ำหรือไม่ชัดเจนจะข้าม (รวมรายการที่เคยลบ) ยกเว้นแถวที่ระบุให้ตรวจแยกรายการและมีรหัสต้นทางต่างกัน</p>
+ <div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตัวอย่างนำเข้า"><table><thead><tr><th>แถว</th><th>รายการ</th><th>ยอด</th><th>ผลตรวจ</th></tr></thead><tbody>{(showAll?preview:preview.slice(0,20)).map(r=><tr key={r.source.row}><td>{r.source.row}</td><td>{r.source.title}<p className="small muted">{r.fields?.date??r.source.date}</p></td><td>{r.fields?money(r.fields.amountMinor):r.source.amount}</td><td>{r.fields?<label className="checkline"><input type="checkbox" aria-label={'นำเข้าแถว '+r.source.row} checked={!excluded.includes(r.source.row)} onChange={e=>{setConfirmed(false);setExcluded(old=>e.target.checked?old.filter(n=>n!==r.source.row):[...old,r.source.row])}}/>นำเข้า</label>:r.issue}{r.warning&&<p className="small muted">{r.warning}</p>}</td></tr>)}</tbody></table></div>
  {preview.length>20&&<button type="button" className="button compact" onClick={()=>setShowAll(v=>!v)}>{showAll?'ย่อรายการ':'ดูครบทุกแถว'}</button>}</>}
  {source&&<dl className="summary-list"><div><dt>รายการในไฟล์ (รวมลบ)</dt><dd>{source.transactions.length}</dd></div><div><dt>แผน / ใบแจ้งยอด</dt><dd>{source.planning.plans.length} / {source.planning.statements.length}</dd></div><div><dt>เอกสารที่จะเพิ่ม / ตั้งค่าเริ่มต้น</dt><dd>{count}</dd></div></dl>}
- {backup&&(preview||source)&&<><button type="button" className="button" onClick={()=>{download(backup);setSaved(true)}}><Download size={16}/>ดาวน์โหลดข้อมูลสำรองปัจจุบัน</button><label className="checkline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{mode==='import'?'ปิดแท็บอื่นแล้ว ตรวจว่าไฟล์สำรองดาวน์โหลดสำเร็จ และรายการที่เลือกเป็นเงินจ่ายจริง/รอจ่ายทั่วไป ไม่ใช่ยอดซื้อบัตรหรือยอดชำระซ้ำกับแผน':'ตรวจไฟล์และดาวน์โหลดสำรองเรียบร้อย ปิดแท็บอื่นแล้ว'}</label></>}
+ {backup&&(preview||source)&&<><button type="button" className="button" onClick={()=>{download(backup);setSaved(true)}}><Download size={16}/>ดาวน์โหลดข้อมูลสำรองปัจจุบัน</button><label className="checkline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{mode==='import'?'ปิดแท็บอื่นแล้ว ตรวจว่าไฟล์สำรองดาวน์โหลดสำเร็จ รายการที่เลือกเป็นเงินจ่ายจริง/รอจ่ายทั่วไป ไม่ซ้ำกับแผน และแถวที่มีคำเตือนเป็นคนละรายการ':'ตรวจไฟล์และดาวน์โหลดสำรองเรียบร้อย ปิดแท็บอื่นแล้ว'}</label></>}
  {progress&&<p role="status">ดำเนินการ {progress} · หากขัดข้องใช้ไฟล์เดิมต่อก่อนใช้งาน</p>}
  </div></Editor>
 }
