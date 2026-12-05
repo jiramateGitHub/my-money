@@ -656,6 +656,76 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .forecast-months { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .forecast-months .button { padding-inline:6px; }
     }
+    /* Enhanced form controls: native values stay in the original form fields. */
+    .field { gap:6px; color:var(--text); }
+    :is(input:not([type=radio]):not([type=checkbox]):not([type=hidden]),select,textarea,.control-trigger) {
+      min-height:46px; padding:10px 12px; border:1px solid #cfd3e6; border-radius:11px;
+      background:var(--surface); color:var(--text); font-weight:400; transition:border-color .15s,box-shadow .15s,background-color .15s;
+    }
+    :is(input,textarea)::placeholder { color:#777e95; opacity:1; }
+    :is(input:not([type=radio]):not([type=checkbox]),select,textarea,.control-trigger):hover { border-color:#aaa8cf; }
+    :is(input:not([type=radio]):not([type=checkbox]),select,textarea,.control-trigger):focus-visible {
+      outline:2px solid var(--accent); outline-offset:2px; border-color:var(--accent);
+    }
+    :is(input,select,textarea,.control-trigger)[aria-invalid="true"] { border-color:var(--expense); }
+    :is(input,select,textarea):disabled,.control-trigger[aria-disabled="true"] { background:#f1f2f7; color:var(--muted); cursor:not-allowed; }
+    input[inputmode=decimal],input[type=number] { font-variant-numeric:tabular-nums; }
+    input[type=checkbox] { accent-color:var(--accent); width:18px; height:18px; min-height:18px; padding:0; }
+    textarea { min-height:84px; }
+    .control-wrap { position:relative; display:block; min-width:0; width:100%; font-weight:400; }
+    .period > .control-wrap { flex:1 1 190px; width:auto; }
+    .control-native { position:absolute!important; width:1px!important; height:1px!important; min-height:0!important;
+      padding:0!important; border:0!important; opacity:0; pointer-events:none; }
+    .control-trigger { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; text-align:left; cursor:pointer; }
+    .control-trigger > span { min-width:0; overflow-wrap:anywhere; }
+    .control-trigger .icon { flex:none; width:17px; height:17px; color:var(--muted); }
+    .control-trigger[aria-expanded=true] { border-color:var(--accent); box-shadow:0 0 0 3px var(--mint); }
+    .control-trigger[aria-expanded=true] > .icon { transform:rotate(180deg); }
+    .date-control { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; }
+    .date-control > input { width:100%; min-width:0; }
+    .date-control > input::-webkit-calendar-picker-indicator { display:none; }
+    .date-control .date-trigger { display:grid; place-items:center; width:46px; min-height:46px; padding:0; border:1px solid #cfd3e6;
+      border-radius:11px; background:var(--surface); color:var(--accent); cursor:pointer; }
+    .date-control .date-trigger:hover,.date-control .date-trigger[aria-expanded=true] { background:var(--mint); border-color:var(--accent); }
+    .date-control .date-trigger[aria-disabled=true] { opacity:.5; cursor:not-allowed; background:#f1f2f7; }
+    .picker-popup { position:fixed; z-index:40; display:flex; flex-direction:column; gap:8px; min-width:0; padding:10px;
+      border:1px solid #d8dcf0; border-radius:15px; background:var(--surface); color:var(--text);
+      box-shadow:0 12px 36px #25205226; overflow:auto; overscroll-behavior:contain; }
+    .picker-search { flex:none; display:flex; align-items:center; gap:7px; padding:0 10px; border:1px solid #cfd3e6; border-radius:10px; }
+    .picker-search:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--mint); }
+    .picker-search .icon { flex:none; width:18px; color:var(--muted); }
+    .picker-search input { border:0!important; box-shadow:none!important; outline:none!important; padding:8px 0!important; background:transparent; }
+    .picker-options { display:grid; gap:3px; min-height:0; overflow:auto; overscroll-behavior:contain; }
+    .picker-option { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px;
+      padding:8px 10px; border-radius:8px; border:1px solid transparent; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+    .picker-option > span { min-width:0; }
+    .picker-option .icon { flex:none; width:17px; color:var(--accent); }
+    .picker-option[aria-selected=true] { color:var(--accent-dark); font-weight:600; }
+    .picker-option.active,.picker-option:hover { background:var(--mint); border-color:#d9d5fc; }
+    .picker-option[aria-disabled=true] { opacity:.5; cursor:not-allowed; }
+    .picker-empty { padding:14px 8px; color:var(--muted); text-align:center; }
+    .picker-calendar-head { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:5px; align-items:center; }
+    .picker-calendar-head .button { padding:0; }
+    .picker-year { text-align:center; min-width:0; }
+    .picker-year input { width:100%; min-height:44px; padding:7px 8px; text-align:center; }
+    .picker-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; }
+    .picker-calendar-grid.months { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .picker-calendar-grid .weekday { text-align:center; color:var(--muted); font-size:.76rem; padding-block:3px; }
+    .picker-calendar-grid button { min-width:0; min-height:40px; border:1px solid transparent; border-radius:8px;
+      padding:4px 0; background:transparent; color:var(--text); font-variant-numeric:tabular-nums; }
+    .picker-calendar-grid button:hover { background:var(--mint); }
+    .picker-calendar-grid button[aria-pressed=true] { background:var(--accent); color:white; font-weight:600; }
+    .picker-calendar-grid button.demo-day:not([aria-pressed=true]) { border-color:var(--accent); color:var(--accent-dark); }
+    .picker-calendar-grid button:disabled { color:var(--muted); opacity:.35; background:transparent; }
+    .picker-footer { display:flex; justify-content:space-between; gap:5px; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:7px; }
+    .picker-footer .button { flex:1; }
+    @media(max-width:600px) {
+      .control-trigger,.picker-search input,.picker-year input { font-size:16px; }
+      .picker-popup { padding:8px; }
+      .picker-calendar-grid button { min-height:44px; }
+      .date-control { gap:4px; }
+      .date-control .date-trigger { width:44px; }
+    }
   </style>
 </head>
 <body>
@@ -673,6 +743,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       report: '<path d="M4 4v16h17M9 16v-4m5 4V8m5 8V5"/>',
       settings: '<path d="M10 3h4l.6 2.3 2 .9 2.2-.9 2 3.4-1.7 1.7v2.2l1.7 1.7-2 3.4-2.2-.9-2 .9L14 20h-4l-.6-2.3-2-.9-2.2.9-2-3.4 1.7-1.7v-2.2L3.2 8.7l2-3.4 2.2.9 2-.9z"/><circle cx="12" cy="11.5" r="2.6"/>',
       plus: '<path d="M12 5v14M5 12h14"/>',
+      search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
       right: '<path d="m9 6 6 6-6 6"/>',
       down: '<path d="m6 9 6 6 6-6"/>',
       up: '<path d="m6 15 6-6 6 6"/>',
@@ -1065,6 +1136,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     const views = {transactions: ledgerScreen};
 
     function render(focus = "") {
+      closePicker(false);
 
       if (!signedIn) {
         app.innerHTML = loginScreen();
@@ -1087,6 +1159,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <main id="main-content" tabindex="-1">${screen}</main></div>
           <nav class="bottom-nav" aria-label="เมนูหลัก">${mobileNav()}</nav></div>`;
       }
+      enhanceControls(app);
       if (focus) app.querySelector(focus)?.focus();
       document.title = signedIn ? `${pages[currentPage][0]} · My Money` : "My Money · v0.4 — Simplification & Consolidation";
     }
@@ -1140,6 +1213,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function dialog(title, fields, saveLabel, submit, {danger = false, focus = "", opener = document.activeElement} = {}) {
+      closePicker(false);
       returnFocus = {opener, key: focusKey(opener), page: currentPage};
       modal.innerHTML = `<div class="dialog-content"><div class="dialog-head"><h2 id="dialog-title" tabindex="-1" autofocus>${title}</h2>
         ${iconButton("ปิด", "close-dialog", "close")}</div>
@@ -1151,6 +1225,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         event.preventDefault();
         if (modal.open) submit(event.currentTarget);
       });
+      enhanceControls(modal);
       modal.showModal();
       if (focus && (!matchMedia("(max-width:600px)").matches || danger || focus === "#dialog-cancel")) modal.querySelector(focus)?.focus();
     }
@@ -2904,6 +2979,367 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       event.preventDefault();
       saveAssumptions(event.target);
     });
+    // Progressive enhancement: keep native controls as the source of truth.
+    const controlViews = new WeakMap();
+    let activePicker = null, pickerSequence = 0;
+
+    function controlLabel(field) {
+      if (field.getAttribute("aria-label")) return field.getAttribute("aria-label");
+      const label = field.labels?.[0];
+      return label ? [...label.childNodes].filter(node => node.nodeType === 3 || node.nodeType === 1 && node.tagName === "SPAN" && !node.classList.contains("control-wrap"))
+        .map(node => node.textContent.trim()).filter(Boolean).join(" ") || "เลือกค่า" : "เลือกค่า";
+    }
+
+    function syncControl(field) {
+      const view = controlViews.get(field);
+      if (!view) return;
+      const {trigger, select} = view;
+      const label = view.label;
+      const selected = select ? field.selectedOptions[0]?.textContent || "เลือกค่า" : "";
+      if (select && view.value.textContent !== selected) view.value.textContent = selected;
+      const attrs = {"aria-label": select ? label + ": " + selected : "เลือก" + label,
+        "aria-disabled": String(field.disabled), "tabindex": field.disabled ? "-1" : "0",
+        "aria-invalid": field.getAttribute("aria-invalid"), "aria-describedby": field.getAttribute("aria-describedby")};
+      for (const [key, value] of Object.entries(attrs)) {
+        if (value == null) { if (trigger.hasAttribute(key)) trigger.removeAttribute(key); }
+        else if (trigger.getAttribute(key) !== value) trigger.setAttribute(key, value);
+      }
+      if (activePicker?.field === field && (field.disabled || !field.isConnected || !trigger.getClientRects().length)) closePicker(false);
+    }
+
+    function enhanceControls(root) {
+      for (const field of root.querySelectorAll('select:not([multiple]):not([size]),input[type="date"],input[type="month"]')) {
+        if (!controlViews.has(field)) {
+          const select = field.tagName === "SELECT";
+          const label = controlLabel(field);
+          const wrap = document.createElement("span");
+          wrap.className = "control-wrap" + (select ? "" : " date-control");
+          field.before(wrap);
+          wrap.append(field);
+          const trigger = document.createElement("span");
+          trigger.className = select ? "control-trigger" : "date-trigger";
+          trigger.setAttribute("role", "button");
+          trigger.setAttribute("aria-haspopup", "dialog");
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.innerHTML = select ? '<span></span>' + icon("down") : icon("calendar");
+          wrap.append(trigger);
+          const view = {trigger, select, label, value: select ? trigger.firstElementChild : null};
+          controlViews.set(field, view);
+          if (select) {
+            field.classList.add("control-native");
+            field.tabIndex = -1;
+            field.setAttribute("aria-hidden", "true");
+            field.addEventListener("focus", () => { if (!field.disabled) trigger.focus(); });
+          }
+          trigger.addEventListener("click", event => {
+            event.preventDefault();
+            if (field.disabled) return;
+            if (activePicker?.field === field) closePicker(true);
+            else openControlPicker(field);
+          });
+          trigger.addEventListener("keydown", event => {
+            if (field.disabled) return;
+            const typed = select && event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
+            if (typed || ["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) {
+              event.preventDefault();
+              openControlPicker(field, typed ? event.key : "");
+            }
+          });
+        }
+        syncControl(field);
+      }
+    }
+
+    function closePicker(restore = true) {
+      if (!activePicker) return;
+      const {trigger, popup} = activePicker;
+      activePicker = null;
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.removeAttribute("aria-controls");
+      popup.remove();
+      if (restore && trigger.isConnected && trigger.getAttribute("aria-disabled") !== "true") trigger.focus({preventScroll:true});
+    }
+
+    function positionPicker() {
+      if (!activePicker) return;
+      const {trigger, popup, field} = activePicker;
+      if (!trigger.isConnected || !trigger.getClientRects().length || field.disabled) return closePicker(false);
+      const rect = trigger.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const leftEdge = viewport?.offsetLeft || 0, topEdge = viewport?.offsetTop || 0;
+      const width = viewport?.width || window.innerWidth, height = viewport?.height || window.innerHeight;
+      const margin = 8;
+      const calendar = field.tagName !== "SELECT";
+      const panelWidth = Math.min(width - margin * 2, calendar ? 344 : Math.max(270, rect.width));
+      const below = topEdge + height - rect.bottom - margin, above = rect.top - topEdge - margin;
+      const targetHeight = calendar ? 440 : 320;
+      const useAbove = below < targetHeight && above > below;
+      const space = useAbove ? above : below;
+      popup.style.width = panelWidth + "px";
+      popup.style.maxHeight = Math.max(110, Math.min(targetHeight, height - margin * 2, space - 6)) + "px";
+      popup.style.left = Math.max(leftEdge + margin, Math.min(rect.left, leftEdge + width - panelWidth - margin)) + "px";
+      const top = useAbove ? rect.top - popup.offsetHeight - 6 : rect.bottom + 6;
+      popup.style.top = Math.max(topEdge + margin, Math.min(top, topEdge + height - popup.offsetHeight - margin)) + "px";
+    }
+
+    function openControlPicker(field, initial = "") {
+      if (field.disabled) return;
+      closePicker(false);
+      const {trigger, label} = controlViews.get(field);
+      const popup = document.createElement("div");
+      popup.className = "picker-popup";
+      popup.id = "control-picker-" + ++pickerSequence;
+      popup.setAttribute("role", "dialog");
+      popup.setAttribute("aria-label", label);
+      (modal.open && modal.contains(field) ? modal : document.body).append(popup);
+      activePicker = {field, trigger, popup};
+      trigger.setAttribute("aria-expanded", "true");
+      trigger.setAttribute("aria-controls", popup.id);
+      popup.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closePicker(true);
+        } else if (event.key === "Tab") {
+          if (field.tagName === "SELECT") closePicker(true);
+          else {
+            const focusable = [...popup.querySelectorAll("button:not(:disabled),input:not(:disabled)")];
+            const first = focusable[0], last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              (event.shiftKey ? last : first)?.focus();
+            }
+          }
+        }
+      });
+      if (field.tagName === "SELECT") openSelectPicker(field, popup, initial);
+      else openCalendarPicker(field, popup);
+      positionPicker();
+    }
+
+    function commitControl(field, value) {
+      const previous = field.value;
+      closePicker(true);
+      if (previous === value) return;
+      field.value = value;
+      if (field.value !== value) { field.value = previous; return; }
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      field.dispatchEvent(new Event("change", {bubbles:true}));
+      syncControl(field);
+    }
+
+    const searchKey = value => String(value).normalize("NFKC").toLocaleLowerCase("th-TH").trim();
+
+    function matchingOptions(field, query) {
+      const terms = searchKey(query).split(/\s+/).filter(Boolean);
+      return [...field.options].filter(option => terms.every(term => searchKey(option.textContent).includes(term)));
+    }
+
+    function openSelectPicker(field, popup, initial) {
+      popup.innerHTML = '<div class="picker-search">' + icon("search") +
+        '<input type="search" placeholder="ค้นหาตัวเลือก…" aria-label="ค้นหาตัวเลือก" role="combobox" aria-expanded="true" aria-autocomplete="list" autocomplete="off"></div>' +
+        '<p class="small muted" role="status"></p><div class="picker-options" role="listbox"></div>';
+      const search = popup.querySelector("input");
+      const list = popup.querySelector(".picker-options");
+      const status = popup.querySelector("[role=status]");
+      list.id = popup.id + "-options";
+      list.setAttribute("aria-label", controlViews.get(field).label);
+      search.setAttribute("aria-controls", list.id);
+      let rows = [], index = -1;
+      const disabled = option => option.disabled || option.parentElement?.tagName === "OPTGROUP" && option.parentElement.disabled;
+      function highlight(next) {
+        index = next;
+        for (const [i, row] of [...list.children].entries()) row.classList.toggle("active", i === index && index >= 0);
+        const row = list.children[index];
+        if (row) {
+          search.setAttribute("aria-activedescendant", row.id);
+          row.scrollIntoView({block:"nearest"});
+        } else search.removeAttribute("aria-activedescendant");
+      }
+      function update() {
+        rows = matchingOptions(field, search.value);
+        list.replaceChildren();
+        for (const [i, option] of rows.entries()) {
+          const row = document.createElement("div");
+          row.className = "picker-option";
+          row.id = list.id + "-" + i;
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", String(option.selected));
+          row.setAttribute("aria-disabled", String(Boolean(disabled(option))));
+          const text = document.createElement("span");
+          text.textContent = option.textContent;
+          row.append(text);
+          if (option.selected) row.insertAdjacentHTML("beforeend", icon("check"));
+          row.addEventListener("pointerdown", event => { if (event.pointerType === "mouse") event.preventDefault(); });
+          row.addEventListener("click", () => { if (!disabled(option)) commitControl(field, option.value); });
+          list.append(row);
+        }
+        status.textContent = rows.length + " ตัวเลือก";
+        if (!rows.length) {
+          const empty = document.createElement("p");
+          empty.className = "picker-empty";
+          empty.textContent = "ไม่พบตัวเลือก ลองค้นหาด้วยคำอื่น";
+          list.append(empty);
+        }
+        const selected = rows.findIndex(option => option.selected && !disabled(option));
+        highlight(selected < 0 ? rows.findIndex(option => !disabled(option)) : selected);
+        positionPicker();
+      }
+      search.addEventListener("input", update);
+      search.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (rows[index] && !disabled(rows[index])) commitControl(field, rows[index].value);
+        } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+          if (["Home", "End"].includes(event.key) && search.value) return;
+          event.preventDefault();
+          const direction = ["ArrowUp", "End"].includes(event.key) ? -1 : 1;
+          let next = event.key === "Home" ? -1 : event.key === "End" ? rows.length : index;
+          if (rows.length) for (let step = 0; step < rows.length; step++) {
+            next = (next + direction + rows.length) % rows.length;
+            if (!disabled(rows[next])) { highlight(next); break; }
+          }
+        }
+      });
+      search.value = initial;
+      update();
+      search.focus({preventScroll:true});
+    }
+
+    const calendarMonthAt = (year, month) => String(year).padStart(4,"0") + "-" + String(month).padStart(2,"0");
+    function calendarShift(month, delta) {
+      const [year, number] = month.split("-").map(Number);
+      const offset = year * 12 + number - 1 + delta;
+      return calendarMonthAt(Math.floor(offset / 12), offset % 12 + 1);
+    }
+    function calendarDays(month) {
+      const date = new Date(month + "-01T00:00:00Z");
+      date.setUTCMonth(date.getUTCMonth() + 1, 0);
+      return date.getUTCDate();
+    }
+
+    function calendarAllowed(field, value) {
+      if (field.min && value < field.min || field.max && value > field.max) return false;
+      return field.type === "month" ? /^\d{4}-\d{2}$/.test(value) && Number(value.slice(0,4)) >= 1 &&
+        Number(value.slice(5)) >= 1 && Number(value.slice(5)) <= 12 : validDate(value);
+    }
+
+    function openCalendarPicker(field, popup) {
+      const monthsOnly = field.type === "month";
+      const min = (field.min || "0001-01").slice(0,7), max = (field.max || "9999-12").slice(0,7);
+      const reference = monthsOnly ? demoToday.slice(0,7) : demoToday;
+      let month = (field.value || reference).slice(0,7);
+      month = month < min ? min : month > max ? max : month;
+      const formatter = new Intl.DateTimeFormat("th-TH-u-ca-gregory", {month:"short", timeZone:"UTC"});
+      function draw(focus = "") {
+        const year = Number(month.slice(0,4));
+        const shift = monthsOnly ? 12 : 1;
+        const canPrevious = monthsOnly ? year > Number(min.slice(0,4)) : month > min;
+        const canNext = monthsOnly ? year < Number(max.slice(0,4)) : month < max;
+        popup.innerHTML = '<div class="picker-calendar-head">' +
+          '<button type="button" class="button previous" data-step="-1" aria-label="ก่อนหน้า"' + (canPrevious ? "" : " disabled") + '>' + icon("right") + '</button>' +
+          '<div class="picker-year"><strong>' + escapeHTML(monthsOnly ? "เลือกเดือน" : monthLabel(month)) + '</strong>' +
+          '<input type="number" inputmode="numeric" aria-label="ปี ค.ศ." min="' + Number(min.slice(0,4)) + '" max="' + Number(max.slice(0,4)) + '" value="' + year + '"></div>' +
+          '<button type="button" class="button" data-step="1" aria-label="ถัดไป"' + (canNext ? "" : " disabled") + '>' + icon("right") + '</button></div>';
+        const grid = document.createElement("div");
+        grid.className = "picker-calendar-grid" + (monthsOnly ? " months" : "");
+        if (!monthsOnly) {
+          for (const day of ["อา","จ","อ","พ","พฤ","ศ","ส"]) {
+            const label = document.createElement("span"); label.className = "weekday"; label.textContent = day; grid.append(label);
+          }
+          const first = new Date(month + "-01T00:00:00Z").getUTCDay();
+          for (let i = 0; i < first; i++) grid.append(document.createElement("span"));
+        }
+        const count = monthsOnly ? 12 : calendarDays(month);
+        for (let i = 1; i <= count; i++) {
+          const value = monthsOnly ? calendarMonthAt(year,i) : month + "-" + String(i).padStart(2,"0");
+          const day = document.createElement("button");
+          day.type = "button";
+          day.dataset.value = value;
+          day.textContent = monthsOnly ? formatter.format(new Date(value + "-01T00:00:00Z")) : String(i);
+          day.setAttribute("aria-label", monthsOnly ? monthLabel(value) : formatDate(value));
+          day.setAttribute("aria-pressed", String(value === field.value));
+          day.disabled = !calendarAllowed(field,value);
+          day.classList.toggle("demo-day", value === reference);
+          day.addEventListener("click", () => commitControl(field,value));
+          grid.append(day);
+        }
+        popup.append(grid);
+        const footer = document.createElement("div");
+        footer.className = "picker-footer";
+        footer.innerHTML = '<button type="button" class="button ghost" data-reference' + (calendarAllowed(field,reference) ? "" : " disabled") + '>' + (monthsOnly ? "เดือนตัวอย่าง" : "วันตัวอย่าง") + '</button>' +
+          (field.required ? "" : '<button type="button" class="button ghost" data-clear>ล้างค่า</button>') +
+          '<button type="button" class="button" data-close>ปิด</button>';
+        popup.append(footer);
+        const yearInput = popup.querySelector(".picker-year input");
+        function changeYear() {
+          const next = Number(yearInput.value);
+          if (!yearInput.value || !Number.isInteger(next) || next < Number(yearInput.min) || next > Number(yearInput.max)) { yearInput.value = year; return; }
+          if (next === year) return;
+          month = calendarMonthAt(next,Number(month.slice(5)));
+          month = month < min ? min : month > max ? max : month;
+          draw(".picker-year input");
+        }
+        yearInput.addEventListener("change", changeYear);
+        yearInput.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); changeYear(); } });
+        for (const button of popup.querySelectorAll("[data-step]")) button.addEventListener("click", () => {
+          month = calendarShift(month,Number(button.dataset.step) * shift);
+          month = month < min ? min : month > max ? max : month;
+          draw('[data-step="' + button.dataset.step + '"]:not(:disabled)');
+        });
+        footer.querySelector("[data-reference]").addEventListener("click", () => commitControl(field,reference));
+        footer.querySelector("[data-clear]")?.addEventListener("click", () => commitControl(field,""));
+        footer.querySelector("[data-close]").addEventListener("click", () => closePicker(true));
+        grid.addEventListener("keydown", event => {
+          const buttons = [...grid.querySelectorAll("button")];
+          const index = buttons.indexOf(event.target);
+          const offsets = {ArrowLeft:-1,ArrowRight:1,ArrowUp:monthsOnly ? -3 : -7,ArrowDown:monthsOnly ? 3 : 7};
+          if (index < 0 || !(event.key in offsets)) return;
+          event.preventDefault();
+          const next = buttons[index + offsets[event.key]];
+          if (next && !next.disabled) next.focus({preventScroll:true});
+        });
+        positionPicker();
+        const target = focus && popup.querySelector(focus);
+        (target || grid.querySelector('[aria-pressed="true"]:not(:disabled)') || grid.querySelector("button:not(:disabled)") || yearInput).focus({preventScroll:true});
+      }
+      draw();
+    }
+
+    function refreshEnhancedControls() {
+      if (activePicker && (!activePicker.field.isConnected || !activePicker.trigger.getClientRects().length)) closePicker(false);
+      enhanceControls(app);
+      enhanceControls(modal);
+    }
+
+    document.addEventListener("pointerdown", event => {
+      if (activePicker && !activePicker.popup.contains(event.target) && !activePicker.trigger.contains(event.target)) closePicker(false);
+    }, true);
+    document.addEventListener("focusin", event => {
+      if (activePicker && !activePicker.popup.contains(event.target) && !activePicker.trigger.contains(event.target)) closePicker(false);
+    });
+    document.addEventListener("change", refreshEnhancedControls);
+    document.addEventListener("input", event => {
+      if (controlViews.has(event.target)) syncControl(event.target);
+    });
+    document.addEventListener("scroll", event => {
+      if (activePicker && !activePicker.popup.contains(event.target)) positionPicker();
+    }, true);
+    window.addEventListener("resize", positionPicker);
+    window.visualViewport?.addEventListener("resize", positionPicker);
+    window.visualViewport?.addEventListener("scroll", positionPicker);
+    modal.addEventListener("cancel", event => {
+      if (activePicker) { event.preventDefault(); closePicker(true); }
+    });
+    modal.addEventListener("close", () => { if (activePicker && modal.contains(activePicker.field)) closePicker(false); });
+    const controlObserver = new MutationObserver(records => {
+      if (records.some(record => !record.target.closest?.(".picker-popup"))) refreshEnhancedControls();
+    });
+    for (const root of [app, modal]) controlObserver.observe(root, {
+      subtree:true, childList:true, attributes:true, attributeFilter:["disabled","hidden","selected","value","aria-invalid","aria-describedby","open"]
+    });
+
     window.addEventListener("hashchange", route);
     resetState();
     route();
