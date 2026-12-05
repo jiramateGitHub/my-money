@@ -726,6 +726,170 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .date-control { gap:4px; }
       .date-control .date-trigger { width:44px; }
     }
+    /* Planning: schedule workspace, plan catalogue and card statements. */
+    .planning-screen { display:grid; gap:16px; min-width:0; }
+    .planning-screen > *, .plan-workspace > *, .plan-side > *, .plan-catalogue > * { min-width:0; }
+    .plan-heading { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; }
+    .plan-heading p { margin-top:4px; }
+    .plan-heading .inline { gap:8px; }
+    .plan-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:5px; border:1px solid var(--line);
+      border-radius:13px; background:#eeeff6; width:min(100%,660px); }
+    .plan-tabs button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:48px; padding:7px 10px;
+      border:1px solid transparent; border-radius:9px; background:transparent; color:var(--muted); font-weight:600; min-width:0; }
+    .plan-tabs button[aria-pressed=true] { border-color:#dfdef0; background:var(--surface); box-shadow:var(--shadow); color:var(--accent-dark); }
+    .plan-tabs button .icon { width:17px; height:17px; }
+    .plan-tabs button .tab-label { min-width:0; overflow-wrap:anywhere; text-align:center; }
+    .plan-tab-count { background:#e4e5ef; color:var(--muted); border-radius:999px; padding:1px 7px; font-size:.76rem; flex:none; }
+    .plan-tabs button[aria-pressed=true] .plan-tab-count { background:var(--mint); color:var(--accent-dark); }
+    .plan-month-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 18px; }
+    .plan-month-bar h2 { font-size:1.19rem; }
+    .plan-month-controls { display:grid; grid-template-columns:44px minmax(180px,220px) 44px; align-items:center; gap:6px; max-width:100%; }
+    .plan-month-controls .field { min-width:0; }
+    .plan-month-controls .date-control { gap:4px; }
+    .plan-month-controls .button { min-height:46px; }
+    .plan-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    .plan-summary-card { display:grid; align-content:start; gap:6px; min-width:0; padding:15px 17px; }
+    .plan-summary-card .metric-icon { width:34px; height:34px; background:var(--mint); color:var(--accent); }
+    .plan-summary-card .summary-label { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size:.87rem; }
+    .plan-summary-card > strong { font-size:clamp(1.22rem,2.05vw,1.8rem); line-height:1.35; font-weight:650; }
+    .plan-summary-card.paid .metric-icon { color:#076c50; background:#e3f7ed; }
+    .plan-summary-card.paid > strong { color:#076c50; }
+    .plan-summary-card.remaining { background:#f3f0ff; border-color:#dcd6fa; }
+    .plan-summary-card.remaining > strong { color:var(--accent-dark); }
+    .plan-workspace { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(285px,1fr); align-items:start; gap:14px; }
+    .plan-side { display:grid; align-content:start; gap:14px; }
+    .planning-screen .fin-panel { margin:0; }
+    .plan-schedule { padding:0 18px; }
+    .plan-schedule-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:16px 0 10px; }
+    .plan-group { border-top:1px solid var(--line); padding:12px 0; }
+    .plan-group-title { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; margin-bottom:5px; }
+    .plan-group-title .status { min-height:0; }
+    .plan-group-title .amount { font-size:.87rem; font-weight:600; }
+    .plan-group.overdue h3 { color:var(--expense); }
+    .planning-screen .pay-line { grid-template-columns:36px minmax(0,1fr) minmax(95px,auto); align-items:center; gap:8px 12px; padding:12px 0; }
+    .planning-screen .pay-line > .emoji { width:36px; height:36px; }
+    .planning-screen .pay-line > div { min-width:0; }
+    .planning-screen .pay-line > div:last-child { display:grid; justify-items:end; align-content:center; gap:3px; }
+    .planning-screen .pay-line .status { white-space:normal; margin-top:4px; }
+    .planning-screen .pay-line .amount { font-size:1.02rem; font-weight:650; }
+    .planning-screen .pay-line .button { min-height:44px; min-width:72px; padding-inline:12px; border-color:var(--line); }
+    .planning-screen .pay-line .button:hover { background:var(--mint); border-color:#d9d5fc; }
+    .plan-breakdown { display:grid; gap:0; }
+    .plan-breakdown-row { display:grid; grid-template-columns:32px minmax(0,1fr) minmax(0,auto); align-items:center; gap:8px; padding:10px 0; }
+    .plan-breakdown-row + .plan-breakdown-row { border-top:1px solid var(--line); }
+    .plan-breakdown-row > * { min-width:0; overflow-wrap:anywhere; }
+    .plan-breakdown-row .amount { text-align:right; }
+    .plan-settled > summary { display:flex; justify-content:space-between; align-items:center; gap:8px; list-style:none; }
+    .plan-settled > summary::-webkit-details-marker { display:none; }
+    .plan-settled[open] > summary .icon { transform:rotate(180deg); }
+    .plan-settled .fin-list { border-top:1px solid var(--line); margin-top:8px; }
+    .plan-catalogue { display:grid; gap:12px; }
+    .planning-screen .plan-filters { margin:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); align-items:end; gap:12px; }
+    .planning-screen .plan-filters .filter-toolbar { margin:0; }
+    .planning-screen .plan-filters .form-grid { gap:10px; }
+    .plan-record-head { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(105px,.65fr) minmax(112px,.8fr) minmax(135px,.85fr) 20px; gap:12px;
+      align-items:center; padding:4px 16px; color:var(--muted); font-size:.82rem; }
+    .planning-screen .compact-list { gap:9px; }
+    .planning-screen .compact-record { padding:0 16px; }
+    .planning-screen .compact-record > summary { grid-template-columns:minmax(0,1.5fr) minmax(105px,.65fr) minmax(112px,.8fr) minmax(135px,.85fr) 20px;
+      min-height:80px; gap:12px; padding:12px 0; }
+    .planning-screen .compact-record > summary > .icon { width:18px; height:18px; }
+    .plan-record-name { display:flex; align-items:center; gap:10px; min-width:0; }
+    .plan-record-name > span:last-child { min-width:0; }
+    .plan-record-name strong { display:block; overflow-wrap:anywhere; }
+    .plan-record-name .small { margin-top:3px; }
+    .plan-record-state .status { white-space:normal; }
+    .plan-record-amount { text-align:right; }
+    .plan-record-amount strong { font-weight:650; font-size:1.07rem; display:block; }
+    .plan-record-amount .small { margin-bottom:2px; }
+    .plan-record-progress { display:block; margin-top:4px; }
+    .plan-record-progress .meter { margin:3px 0; height:6px; }
+    .planning-screen .record-body { display:grid; gap:10px; padding:14px 0; }
+    .planning-screen .record-body > details { border-top:1px solid var(--line); }
+    .planning-screen .record-body .inline { gap:8px; }
+    .plan-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
+    .plan-card-group { padding:16px 18px; }
+    .plan-card-heading { display:flex; align-items:center; gap:10px; justify-content:space-between; flex-wrap:wrap; }
+    .plan-card-heading .plan-record-name { flex:1 1 150px; }
+    .plan-card-group .statement-row { margin:14px 0 0; padding:12px 0 0; }
+    .plan-card-group .statement-row .inline { margin-bottom:0; }
+    .plan-card-group .statement-row .fin-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .plan-card-group .statement-row h3 { overflow-wrap:anywhere; }
+    @media(max-width:1180px) and (min-width:901px), (max-width:850px) {
+      .plan-workspace { grid-template-columns:minmax(0,1fr); }
+      .plan-side { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+      .plan-cards { grid-template-columns:minmax(0,1fr); }
+      .plan-record-head { display:none; }
+      .planning-screen .compact-record > summary { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 20px; gap:8px 12px; }
+      .plan-record-name { grid-column:1/3; grid-row:1; }
+      .plan-record-state { grid-column:1; grid-row:2; }
+      .plan-record-next { grid-column:1; grid-row:3; }
+      .plan-record-amount { grid-column:2; grid-row:2/4; align-self:center; }
+      .planning-screen .compact-record > summary > .icon { grid-column:3; grid-row:1; }
+    }
+    @media(max-width:600px) {
+      .planning-screen { gap:11px; }
+      .plan-heading { gap:10px; }
+      .plan-heading .inline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
+      .plan-heading .button { padding-inline:7px; }
+      .plan-tabs { width:100%; gap:3px; }
+      .plan-tabs button { flex-direction:column; gap:3px; min-height:66px; font-size:.8rem; padding:5px 3px; }
+      .plan-tabs button .icon { width:18px; height:18px; }
+      .plan-tab-count { display:none; }
+      .plan-month-bar { padding:11px 12px; gap:8px; }
+      .plan-month-controls { width:100%; grid-template-columns:44px minmax(0,1fr) 44px; gap:5px; }
+      .plan-summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+      .plan-summary-card { padding:11px 12px; gap:3px; }
+      .plan-summary-card.remaining { grid-column:1/-1; grid-row:1; }
+      .plan-summary-card > strong { font-size:1.3rem; }
+      .plan-summary-card.remaining > strong { font-size:1.65rem; }
+      .plan-summary-card .metric-icon { width:28px; height:28px; }
+      .plan-summary-card .metric-icon .icon { width:17px; height:17px; }
+      .plan-workspace,.plan-side { grid-template-columns:minmax(0,1fr); gap:10px; }
+      .plan-schedule { padding:0 12px; }
+      .plan-schedule-head { padding-top:12px; }
+      .planning-screen .pay-line { grid-template-columns:32px minmax(0,1fr) minmax(0,40%); align-items:start; gap:7px 8px; }
+      .planning-screen .pay-line > .emoji { width:32px; height:32px; }
+      .planning-screen .pay-line > div:last-child { grid-column:3; grid-row:1; justify-self:stretch; text-align:right; gap:5px; }
+      .planning-screen .pay-line .amount { font-size:.98rem; }
+      .planning-screen .pay-line .button { padding-inline:8px; min-width:64px; }
+      .planning-screen .pay-line .status { font-size:.73rem; }
+      .planning-screen .plan-filters { grid-template-columns:minmax(0,1fr); gap:8px; }
+      .planning-screen .plan-filters .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .planning-screen .compact-record { padding:0 12px; }
+      .planning-screen .compact-record > summary { min-height:0; padding:12px 0; }
+      .plan-record-amount strong { font-size:1.15rem; }
+      .plan-card-group { padding:12px; }
+      .plan-card-group .statement-row .inline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .planning-screen .record-body .inline { display:flex; }
+    }
+    @media(max-width:380px) {
+      .plan-month-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .plan-month-controls .field { grid-column:1/-1; grid-row:1; }
+      .plan-month-controls .button { width:100%; }
+      .plan-summary-card .summary-label { align-items:start; gap:4px; }
+      .plan-summary-card .summary-label .metric-icon { display:none; }
+      .plan-summary-card { padding:10px; }
+      .plan-summary-card > strong { font-size:1.13rem; }
+      .plan-summary-card.remaining > strong { font-size:1.4rem; }
+      .planning-screen .pay-line { grid-template-columns:28px minmax(0,1fr) minmax(0,40%); gap:6px; }
+      .planning-screen .pay-line > .emoji { width:28px; height:28px; }
+      .plan-card-heading > .button { width:100%; }
+      .plan-card-group .statement-row .inline { grid-template-columns:minmax(0,1fr); }
+    }
+    @media(max-width:600px) {
+      .planning-screen { gap:10px; }
+      .plan-tabs button { min-height:56px; }
+      .plan-summary { gap:0; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); overflow:hidden; }
+      .plan-summary-card { border:0; border-radius:0; box-shadow:none; padding:10px 12px; gap:2px; }
+      .plan-summary-card .summary-label .metric-icon { display:none; }
+      .plan-summary-card.paid { border-left:1px solid var(--line); }
+      .plan-summary-card.remaining { grid-template-columns:minmax(0,1fr) minmax(0,auto); align-items:center; gap:3px 8px; border-bottom:1px solid #dcd6fa; }
+      .plan-summary-card.remaining > strong { text-align:right; font-size:clamp(1.15rem,4.8vw,1.55rem); }
+      .plan-summary-card.remaining > p { grid-column:1/-1; }
+      .plan-summary-card > p { font-size:.77rem; }
+      .plan-summary-card:not(.remaining) > strong { font-size:clamp(1rem,4.2vw,1.3rem); }
+    }
   </style>
 </head>
 <body>
@@ -2759,9 +2923,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         button("ยกเลิกแผน", "plan-status", "", attributes + ' data-status="cancelled"', "ghost")
       ].join("") : "";
       return `<details class="panel compact-record"><summary>
-        ${emojiMark(planSymbols[type], categoryOf(record.categoryId)?.color || "#8b5cf6")}
-        <span><strong>${escapeHTML(record.name)}</strong><span class="small muted">${planLabels[type]} · ${status === "active" && next ? formatDate(next.due, shortDate) : planStatuses[status]}</span></span>
-        <span class="amount">${money(rollup?.remaining ?? record.amount)}</span>${icon("down")}</summary>
+        <span class="plan-record-name">${emojiMark(planSymbols[type], categoryOf(record.categoryId)?.color || "#8b5cf6")}
+          <span><strong>${escapeHTML(record.name)}</strong><span class="small muted">${planLabels[type]}${method?.name ? " · " + escapeHTML(method.name) : ""}</span></span></span>
+        <span class="plan-record-state">${statePill(planStatuses[status], {active:"green",paused:"amber",complete:"green",cancelled:"archived"}[status])}
+          ${rollup ? `<span class="plan-record-progress small muted">${rollup.paidCount}/${record.rows.length} งวด
+            <span class="meter" role="progressbar" aria-label="งวดที่ชำระแล้ว" aria-valuenow="${rollup.paidCount}" aria-valuemax="${record.rows.length}" aria-valuemin="0"><span style="width:${rollup.paidCount / record.rows.length * 100}%"></span></span></span>` : ""}</span>
+        <span class="plan-record-next"><span class="small muted">ครบกำหนดถัดไป</span><strong>${next ? formatDate(next.due) : "—"}</strong></span>
+        <span class="plan-record-amount"><span class="small muted">${label}</span><strong class="amount">${money(rollup?.remaining ?? record.amount)}</strong></span>
+        ${icon("down")}</summary>
         <div class="record-body"><p class="small muted">${categoryLabel(categoryOf(record.categoryId))} ${escapeHTML(method?.name || record.method || "")}
         ${record.provider ? " · " + escapeHTML(record.provider) : ""}</p>
         ${record.note || record.terms ? `<p class="small muted fin-wrap">${escapeHTML(record.note || record.terms)}</p>` : ""}
@@ -2789,42 +2958,88 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function statementDetails(events) {
-      if (!data.finance.cards.length) return "<p class='small muted'>เพิ่มบัตรในตั้งค่าเพื่อบันทึกใบแจ้งยอด</p>";
-      return data.finance.cards.map(card => {
+      if (!data.finance.cards.length) return `<section class="panel fin-panel">${emptyState("ยังไม่มีบัตรเครดิต", "เพิ่มบัตรในตั้งค่าเพื่อบันทึกใบแจ้งยอด", plannerLink("settings", "ไปที่ตั้งค่า"))}</section>`;
+      return `<div class="plan-cards">${data.finance.cards.map(card => {
         const rows = ordered([...events.values()].filter(event => event.kind === "statement" && event.owner === card.id)).reverse();
-        return `<section class="fin-section"><div class="panel-head"><h3>${escapeHTML(card.name)}</h3>
+        return `<section class="panel plan-card-group"><div class="plan-card-heading"><div class="plan-record-name">
+          ${emojiMark("💳", "#6366f1")}<div><h3>${escapeHTML(card.name)}</h3><p class="small muted">${card.provider ? escapeHTML(card.provider) + " · " : ""}${rows.length} ใบแจ้งยอด</p></div></div>
           ${button("เพิ่มใบแจ้งยอด", "edit-statement", "plus", `data-card="${card.id}"`)}</div>
-          ${rows.map(event => statementCard(event.statement, event)).join("") || "<p class='muted'>ยังไม่มีใบแจ้งยอด</p>"}</section>`;
-      }).join("");
+          <p class="small muted">ตัดรอบวันที่ ${card.cycle} · ครบกำหนดวันที่ ${card.day}</p>
+          ${rows.map(event => statementCard(event.statement, event)).join("") || '<div class="empty"><p>ยังไม่มีใบแจ้งยอด</p></div>'}</section>`;
+      }).join("")}</div>`;
+    }
+
+    function planSummaryCard(label, amount, image, copy, modifier = "") {
+      return `<section class="panel plan-summary-card ${modifier}">
+        <div class="summary-label"><span>${label}</span><span class="metric-icon">${icon(image)}</span></div>
+        <strong class="amount">${money(amount)}</strong><p class="small muted">${copy}</p></section>`;
+    }
+
+    function planBreakdown(outstanding) {
+      const groups = new Map();
+      for (const event of outstanding) {
+        const group = groups.get(event.kind) || {count:0, amount:0};
+        group.count++;
+        group.amount = addMinor(group.amount, event.cashRemaining);
+        groups.set(event.kind, group);
+      }
+      const rows = [...groups].sort((a,b) => b[1].amount - a[1].amount);
+      return rows.length ? `<div class="plan-breakdown">${rows.map(([kind, group]) => {
+        const [label, symbol, color] = eventTypes[kind];
+        return `<div class="plan-breakdown-row">${emojiMark(symbol,color)}<div><strong>${label}</strong><p class="small muted">${group.count} รายการ</p></div>
+          <strong class="amount">${money(group.amount)}</strong></div>`;
+      }).join("")}</div>` : '<p class="small muted">ไม่มียอดค้างในช่วงนี้</p>';
+    }
+
+    function planDueView(month, due) {
+      const outstanding = due.filter(event => event.cashRemaining);
+      const overdue = outstanding.filter(event => event.late);
+      const upcoming = outstanding.filter(event => !event.late);
+      const settled = due.filter(event => !event.cashRemaining);
+      const remaining = sumMoney(outstanding.map(event => event.cashRemaining));
+      return `<section class="panel plan-month-bar"><div><h2>${monthLabel(month)}</h2>
+          <p class="small muted">${month === demoMonth ? "รวมยอดค้างที่ยกมาจากเดือนก่อน หากมี" : "กำหนดจ่ายตามเดือนที่เลือก"}</p></div>
+        <div class="plan-month-controls">
+          ${iconButton("เดือนก่อน", "plan-month-step", "right", 'data-step="-1"' + (month <= "2020-01" ? " disabled" : ""), "previous")}
+          <label class="field"><span class="sr-only">เลือกเดือน</span><input id="plan-month" type="month" min="2020-01" max="2034-07" value="${month}"></label>
+          ${iconButton("เดือนถัดไป", "plan-month-step", "right", 'data-step="1"' + (month >= "2034-07" ? " disabled" : ""), "")}
+        </div></section>
+        <div class="plan-summary">
+          ${planSummaryCard("ยอดตามกำหนด",sumMoney(due.map(event => event.amount)),"calendar",due.length + " รายการในรอบนี้")}
+          ${planSummaryCard("ชำระแล้ว",sumMoney(due.map(event => event.paid)),"check",settled.length + " รายการชำระครบ","paid")}
+          ${planSummaryCard("ยังต้องจ่าย",remaining,"wallet",outstanding.length + " รายการ · เกินกำหนด " + overdue.length,"remaining")}
+        </div>
+        <div class="plan-workspace">
+          <section class="panel plan-schedule" aria-labelledby="plan-schedule-title">
+            <div class="plan-schedule-head"><div><h2 id="plan-schedule-title">รายการที่ต้องชำระ</h2><p class="small muted">เรียงตามวันครบกำหนด</p></div><span class="tag">${outstanding.length} รายการ</span></div>
+            ${overdue.length ? `<section class="plan-group overdue"><div class="plan-group-title"><h3>เกินกำหนด · ${overdue.length}</h3><strong class="amount expense">${money(sumMoney(overdue.map(event => event.cashRemaining)))}</strong></div>${rowList(overdue)}</section>` : ""}
+            <section class="plan-group"><div class="plan-group-title"><h3>รอชำระ · ${upcoming.length}</h3><strong class="amount">${money(sumMoney(upcoming.map(event => event.cashRemaining)))}</strong></div>
+              ${upcoming.length ? rowList(upcoming) : emptyState("ไม่มีรายการรอชำระ", "รายการที่ยังไม่ครบกำหนดจะแสดงที่นี่")}</section>
+          </section>
+          <aside class="plan-side" aria-label="สรุปกำหนดจ่าย">
+            ${panels("ยอดค้างตามประเภท",planBreakdown(outstanding),"เฉพาะยอดที่ยังต้องจ่ายในรอบที่เลือก")}
+            <details class="panel fin-panel plan-settled"><summary><span><strong>ชำระครบแล้ว</strong><span class="small muted"> · ${settled.length} รายการ</span></span>${icon("down")}</summary>
+              ${rowList(settled,"ยังไม่มีรายการชำระครบในรอบนี้")}</details>
+          </aside>
+        </div>`;
     }
 
     function unifiedPlanning() {
       const events = buildOccurrences();
       const month = plannerUi.calendarMonth;
       const due = dueFor(month, events);
-      const outstanding = due.filter(event => event.cashRemaining);
-      const overdue = outstanding.filter(event => event.late);
-      const settled = due.filter(event => !event.cashRemaining);
-      const all = plannerUi.tab === "all";
-      return heading("แผนการเงิน", "", `<div class="inline">${button("เพิ่มแผนจ่าย", "edit-plan", "plus", "", "primary")}
-        ${button("ลองผ่อนเพิ่ม", "try-installment", "spark")}</div>`) +
-        `<div class="segmented fin-title" role="group" aria-label="มุมมองแผนการเงิน">
-          <button type="button" data-action="plan-tab" data-tab="due" aria-pressed="${!all}">กำหนดจ่าย</button>
-          <button type="button" data-action="plan-tab" data-tab="all" aria-pressed="${all}">รายการทั้งหมด</button>
-        </div>` + (all ? allPlansView(events) :
-          panels(monthLabel(month), `<div class="fin-stats">${stat("ยอดตามกำหนด", money(sumMoney(due.map(event => event.amount))))}
-            ${stat("ชำระแล้ว", money(sumMoney(due.map(event => event.paid))))}
-            ${stat("ยังต้องจ่าย", money(sumMoney(outstanding.map(event => event.cashRemaining))))}</div>
-            ${overdue.length ? `<h3 class="fin-title">เกินกำหนด · ${overdue.length}</h3>${rowList(overdue)}` : ""}
-            <h3 class="fin-section">รอชำระ</h3>${rowList(outstanding.filter(event => !event.late), "ไม่มีรายการรอชำระ")}
-            <details><summary class="disclosure-label">ชำระครบแล้ว · ${settled.length} รายการ</summary>${rowList(settled)}</details>`,
-            month === demoMonth ? "รวมยอดค้างที่ยกมาจากเดือนก่อน หากมี" : "",
-             `<div class="month-picker">
-               ${iconButton("เดือนก่อน", "plan-month-step", "right", 'data-step="-1"' + (month <= "2020-01" ? " disabled" : ""), "previous")}
-               <label class="field">เดือน<input id="plan-month" type="month" min="2020-01" max="2034-07" value="${month}"></label>
-               ${iconButton("เดือนถัดไป", "plan-month-step", "right", 'data-step="1"' + (month >= "2034-07" ? " disabled" : ""), "")}
-             </div>`)) +
-        disclosure("ใบแจ้งยอดบัตร", statementDetails(events));
+      const tabs = [
+        ["due","กำหนดจ่าย","calendar",due.filter(event => event.cashRemaining).length],
+        ["all","แผนทั้งหมด","ledger",allPlans().length],
+        ["cards","ใบแจ้งยอดบัตร","debt",data.finance.cards.length]
+      ];
+      return `<div class="planning-screen">
+        <div class="plan-heading"><div><h1 id="page-title" tabindex="-1">แผนการเงิน</h1><p class="muted small">จัดการกำหนดชำระและวางแผนค่าใช้จ่ายล่วงหน้า</p></div>
+          <div class="inline">${button("ลองผ่อนเพิ่ม","try-installment","spark")}${button("เพิ่มแผนจ่าย","edit-plan","plus","","primary")}</div></div>
+        <div class="plan-tabs" role="group" aria-label="มุมมองแผนการเงิน">${tabs.map(([id,label,image,count]) =>
+          `<button type="button" data-action="plan-tab" data-tab="${id}" aria-pressed="${plannerUi.tab === id}">${icon(image)}<span class="tab-label">${label}</span><span class="plan-tab-count" aria-label="${count} รายการ">${count}</span></button>`).join("")}</div>
+        ${plannerUi.tab === "all" ? allPlansView(events) : plannerUi.tab === "cards" ? statementDetails(events) : planDueView(month,due)}
+      </div>`;
     }
 
     function allPlansView(events) {
@@ -2837,15 +3052,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const status = planStatus(type, record, byOwner.get(record.id) || []);
         return (!plannerUi.filter || type === plannerUi.filter) && (!plannerUi.status || status === plannerUi.status);
       });
-      return `<section class="panel filters plan-filters" aria-label="ตัวกรองแผนการเงิน">
-        <div class="filter-toolbar"><div><h2>กรองแผน</h2><p class="small muted" role="status">${rows.length} จาก ${allPlans().length} แผน</p></div>
+      return `<div class="plan-catalogue"><section class="panel filters plan-filters" aria-label="ตัวกรองแผนการเงิน">
+        <div class="filter-toolbar"><div><h2>แผนที่บันทึกไว้</h2><p class="small muted" role="status">${rows.length} จาก ${allPlans().length} แผน</p></div>
           ${button("ล้างตัวกรอง", "clear-plan-filters", "restore", 'id="plan-reset"', "ghost")}</div>
         <div class="form-grid">
           ${selectField("ประเภทแผน", "planFilter", {"": "ทุกประเภท", ...planLabels}, plannerUi.filter, 'id="plan-filter"')}
           ${selectField("สถานะ", "statusFilter", {"": "ทุกสถานะ", ...planStatuses}, plannerUi.status, 'id="plan-status-filter"')}
         </div>
-        </section><div class="compact-list">${rows.map(({type, record}) =>
-          paymentPlanRow(type, record, ordered(byOwner.get(record.id) || []), events)).join("") || emptyState("ไม่พบแผน", "ลองเปลี่ยนตัวกรองหรือเพิ่มแผนจ่าย", button("ล้างตัวกรอง", "clear-plan-filters", "", "", "ghost"))}</div>`;
+        </section>${rows.length ? '<div class="plan-record-head" aria-hidden="true"><span>ชื่อแผน</span><span>สถานะ</span><span>กำหนดชำระ</span><span style="text-align:right">จำนวนเงิน</span><span></span></div>' : ""}
+        <div class="compact-list">${rows.map(({type, record}) =>
+          paymentPlanRow(type, record, ordered(byOwner.get(record.id) || []), events)).join("") || '<div class="panel">' + emptyState("ไม่พบแผน", "ลองเปลี่ยนตัวกรองหรือเพิ่มแผนจ่าย", button("ล้างตัวกรอง", "clear-plan-filters", "", "", "ghost")) + '</div>'}</div></div>`;
     }
 
     function changePlanState(control) {
