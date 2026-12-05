@@ -1,8 +1,8 @@
-import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where } from 'firebase/firestore'
+import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where } from 'firebase/firestore'
 import type { QueryDocumentSnapshot } from 'firebase/firestore'
 import { ownerDb } from '../../lib/firestore'
 import { bangkokToday } from '../../lib/dates'
-import { linked, isPlanningRelevant, transactionFields, transactionSchema } from './domain'
+import { linked, isPlanningRelevant, transactionFields, transactionSchema, sumMinor } from './domain'
 import type { Entry, EntryFields } from './domain'
 
 export const transactionsKey=(uid:string,month:string)=>['uid',uid,'transactions',month] as const
@@ -27,6 +27,28 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
   if(!change.remove&&fields.status==='settled'&&fields.date>bangkokToday())throw new Error('วันที่ในอนาคตต้องรอดำเนินการ')
   if(fields.occurrenceId||fields.planId||fields.statementId||change.original&&linked(change.original))throw new Error('รายการที่เชื่อมแผนต้องจัดการจาก Planning')
   const db=ownerDb(uid),root='users/'+uid,ref=doc(db,root+'/transactions/'+change.id)
+  // Confirmed cycles keep their statement amount immutable. Only load their
+  // recorded purchases when a mutation actually touches such a cycle.
+  const confirmed=new Map<string,{revision:number;recorded:number}>()
+  const candidates=new Map<string,{cardId:string;billingMonth:string}>()
+  for(const entry of [change.original,change.remove?undefined:fields]){
+    if(entry?.treatment==='cardPurchase'&&entry.cardId&&entry.billingMonth)candidates.set(entry.cardId+':'+entry.billingMonth,{cardId:entry.cardId,billingMonth:entry.billingMonth})
+  }
+  for(const [key,cycle] of candidates){
+    const statement=await getDocFromServer(doc(db,root+'/statements/'+key))
+    if(!statement.exists())continue
+    const guard=await getDocFromServer(doc(db,root+'/adjustments/card-guard:'+key))
+    if(!guard.exists()||!Number.isInteger(guard.data()?.revision))throw Error('ข้อมูลรอบบัตรไม่พร้อม กรุณาตรวจใบแจ้งยอด')
+    let recorded=0
+    let cursor:QueryDocumentSnapshot|undefined
+    while(true){
+      const page=await getDocsFromServer(query(collection(db,'users',uid,'transactions'),where('cardId','==',cycle.cardId),where('billingMonth','==',cycle.billingMonth),...(cursor?[startAfter(cursor)]:[]),limit(200)))
+      recorded=sumMinor([recorded,...page.docs.map(s=>transactionSchema.parse({...s.data(),id:s.id})).filter(e=>!e.deletedAt&&e.id!==change.id&&e.treatment==='cardPurchase').map(e=>e.amountMinor)])
+      if(page.size<200)break
+      cursor=page.docs.at(-1)
+    }
+    confirmed.set(key,{revision:Number(guard.data()?.revision),recorded})
+  }
   return runTransaction(db,async tx=>{
     const snapshot=await tx.get(ref)
     const previous=snapshot.exists()?transactionSchema.parse({...snapshot.data(),id:snapshot.id}):undefined
@@ -45,9 +67,16 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
     }
     const guards=await Promise.all([...cycles].map(async ([key,cycle])=>{
       const statement=await tx.get(doc(db,root+'/statements/'+key))
-      if(statement.exists())throw new Error('รอบบัตรนี้มีใบแจ้งยอดแล้ว กรุณาจัดการผ่าน Planning')
       const guard=doc(db,root+'/adjustments/card-guard:'+key)
-      return {guard,snapshot:await tx.get(guard),cycle,key}
+      const snapshot=await tx.get(guard)
+      const check=confirmed.get(key)
+      if(statement.exists()){
+        if(!check||snapshot.data()?.revision!==check.revision)throw new Error('รอบบัตรเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่')
+        const purchases=statement.data()?.purchasesMinor
+        const added=!change.remove&&fields.cardId===cycle.cardId&&fields.billingMonth===cycle.billingMonth?fields.amountMinor:0
+        if(typeof purchases!=='number'||!Number.isSafeInteger(purchases)||sumMinor([check.recorded,added])>purchases)throw new Error('ยอดซื้อที่บันทึกเกินยอดใบแจ้งยอด กรุณาตรวจสอบใบแจ้งยอดก่อน')
+      }else if(check)throw Error('ใบแจ้งยอดเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่')
+      return {guard,snapshot,cycle,key}
     }))
     const now=Timestamp.now()
     const next:Entry={...fields,id:change.id,schemaVersion:1,revision:(previous?.revision??0)+1,

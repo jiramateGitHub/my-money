@@ -4,6 +4,7 @@ import { Shell } from './Shell'
 import { useWorkspace } from '../features/settings/useWorkspace'
 import { dataError } from '../lib/errors'
 import { CircleAlert, LoaderCircle } from 'lucide-react'
+const PlanningPage = lazy(() => import('../features/planning/PlanningPage'))
 const TransactionsPage = lazy(() => import('../features/transactions/TransactionsPage'))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then(module => ({ default: module.SettingsPage })))
 
@@ -15,7 +16,7 @@ export default function OwnerApp({uid}:{uid:string}){
       <Routes>
         <Route path="/settings" element={<Suspense fallback={<section className="panel state-box">กำลังโหลดการตั้งค่า…</section>}><SettingsPage uid={uid} data={workspace.data} refreshedAt={workspace.dataUpdatedAt} refresh={()=>void workspace.refetch()} refreshing={workspace.isFetching}/></Suspense>}/>
         <Route path="/transactions" element={<Suspense fallback={<section className="panel state-box">กำลังโหลดรายการ…</section>}><TransactionsPage uid={uid} workspace={workspace.data}/></Suspense>}/>
-        <Route path="/planning" element={<PendingPage title="แผนการเงิน" description="กำหนดจ่ายและภาระในอนาคต" phase="Phase 3"/>}/>
+        <Route path="/planning" element={<Suspense fallback={<section className="panel state-box">กำลังโหลดแผน…</section>}><PlanningPage uid={uid} workspace={workspace.data}/></Suspense>}/>
         <Route path="/reports" element={<PendingPage title="รายงาน" description="กระแสเงินสดและค่าใช้จ่ายตามหมวด" phase="Phase 4"/>}/>
         <Route path="/" element={<PendingPage title="ภาพรวมการเงิน" description="ตั้งค่าข้อมูลพื้นฐานก่อนเริ่มบันทึกรายการ" phase="Phase 4" dashboard/>}/>
         <Route path="*" element={<Navigate to="/" replace/>}/>

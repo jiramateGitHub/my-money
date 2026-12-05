@@ -13,6 +13,7 @@ vi.mock('firebase/firestore',async importOriginal=>{
   return {...actual,doc:(_db:unknown,path:string)=>({path}),collection:(_db:unknown,...path:string[])=>({path:path.join('/')}),
     where:(...args:unknown[])=>({kind:'where',args}),orderBy:()=>({kind:'order'}),documentId:()=>({}),limit:(n:number)=>({kind:'limit',n}),startAfter:(cursor:{id:string})=>({kind:'cursor',cursor}),
     query:(ref:Ref,...constraints:{kind:string;args?:unknown[];n?:number;cursor?:{id:string}}[])=>({ref,constraints}),
+    getDocFromServer:async(ref:Ref)=>snapshot(ref.path),
     getDocsFromServer:async({ref,constraints}:{ref:Ref;constraints:{kind:string;args?:unknown[];n?:number;cursor?:{id:string}}[]})=>{
       store.queryCalls++
       let docs=[...store.docs.keys()].filter(path=>path.startsWith(ref.path+'/')).map(snapshot)
@@ -65,7 +66,7 @@ describe('transaction repository (mock SDK)',()=>{
     store.docs.set(root+'/transactions/other',{...row,month:'2026-11'})
     expect(await loadMonth('test-owner','2026-12')).toHaveLength(201);expect(store.queryCalls).toBe(2)
   })
-  it('creates card-cycle guard and rejects changes to confirmed statement',async()=>{
+  it('creates card-cycle guard and rejects invalid confirmed statement',async()=>{
     const change={id:'one',fields:fields({paymentMethodId:'card',treatment:'cardPurchase'})}
     const original=await saveEntry('test-owner',change)
     expect(store.docs.get(root+'/adjustments/card-guard:card:2026-12')?.revision).toBe(1)
@@ -73,5 +74,18 @@ describe('transaction repository (mock SDK)',()=>{
     store.docs.set(root+'/statements/card:2026-12',{})
     await expect(saveEntry('test-owner',{...change,original,remove:true})).rejects.toThrow()
     expect(store.writes).toBe(2)
+  })
+  it('allows correcting purchases within confirmed statement amount without editing statement',async()=>{
+    const change={id:'one',fields:fields({paymentMethodId:'card',treatment:'cardPurchase'})}
+    const original=await saveEntry('test-owner',change)
+    const statementPath=root+'/statements/card:2026-12'
+    store.docs.set(statementPath,{purchasesMinor:200})
+    const edited=await saveEntry('test-owner',{...change,original,fields:{...change.fields,amountMinor:150}})
+    expect(edited.amountMinor).toBe(150)
+    expect(store.docs.get(statementPath)?.purchasesMinor).toBe(200)
+    await expect(saveEntry('test-owner',{...change,original:edited,fields:{...change.fields,amountMinor:201}})).rejects.toThrow()
+    const removed=await saveEntry('test-owner',{...change,original:edited,fields:edited,remove:true})
+    expect(removed.deletedAt).not.toBeNull()
+    expect(store.docs.get(statementPath)?.purchasesMinor).toBe(200)
   })
 })

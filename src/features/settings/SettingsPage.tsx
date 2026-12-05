@@ -114,7 +114,7 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
   const [edit,setEdit]=useState<Edit|null>(null)
   const [showArchived,setShowArchived]=useState(false)
   const [notice,setNotice]=useState('')
-  const mutation=useMutation({mutationFn:(change:Change)=>{validateChange(data,change);return saveWorkspace(uid,change,data)},onSuccess:next=>{queryClient.setQueryData(workspaceKey(uid),next);setNotice('บันทึกการตั้งค่าแล้ว')}})
+  const mutation=useMutation({mutationFn:(change:Change)=>{validateChange(data,change);return saveWorkspace(uid,change,data)},onSuccess:(next,change)=>{queryClient.setQueryData(workspaceKey(uid),next);if(change.key==='finance')void queryClient.invalidateQueries({queryKey:['uid',uid,'planningInputs'],exact:true,refetchType:'none'});setNotice('บันทึกการตั้งค่าแล้ว')}})
   const save:Save=async change=>{await mutation.mutateAsync(change)}
   const activeCategories=data.categories.items.filter(c=>!c.archived)
   const activeMethods=data.methods.items.filter(m=>!m.archived)
