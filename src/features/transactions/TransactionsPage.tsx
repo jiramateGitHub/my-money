@@ -1,0 +1,121 @@
+import { useMemo, useState } from 'react'
+import { useQueries, useMutation } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, Pencil, Plus, RefreshCw, Search, Trash2, Wallet } from 'lucide-react'
+import { queryClient } from '../../lib/queryClient'
+import { currentMonth, dateAt, dateLabel, shiftMonth } from '../../lib/dates'
+import { dataError, errorCode } from '../../lib/errors'
+import { money } from '../../lib/money'
+import { Editor } from '../../components/Editor'
+import { DatePicker } from '../../components/DatePicker'
+import { SearchSelect } from '../../components/SearchSelect'
+import type { Workspace } from '../settings/schema'
+import { cashTotals, csvText, filterEntries, linked, monthsInRange } from './domain'
+import type { Entry, Filters } from './domain'
+import { loadMonth, saveEntry, transactionsKey } from './repository'
+import type { EntryChange } from './repository'
+import { EntryEditor } from './EntryEditor'
+
+const monthRange=(month:string)=>({start:month+'-01',end:dateAt(month,31)})
+const defaults=():Filters=>({...monthRange(currentMonth()),search:'',type:'',status:'',categoryId:'',subcategoryId:''})
+const pageSize=50
+type Editing={type:Entry['type'];original?:Entry}
+export default function TransactionsPage({uid,workspace}:{uid:string;workspace:Workspace}){
+  const [params,setParams]=useSearchParams()
+  const [filters,setFilters]=useState<Filters>(defaults)
+  const [range,setRange]=useState(()=>monthRange(currentMonth()))
+  const [rangeMode,setRangeMode]=useState<'month'|'custom'>('month')
+  const [rangeError,setRangeError]=useState('')
+  const [editing,setEditing]=useState<Editing|null>(null)
+  const [deleting,setDeleting]=useState<Entry|null>(null)
+  const [historyPrevious,setHistoryPrevious]=useState(false)
+  const [shown,setShown]=useState(pageSize)
+  const [notice,setNotice]=useState('')
+  const activeEditor=editing??(params.has('add')?{type:params.get('add')==='income'?'income':'expense'} as Editing:null)
+  const closeEditor=()=>{setEditing(null);if(params.has('add'))setParams({}, {replace:true})}
+  const openEditor=(type:Entry['type'],original?:Entry)=>{setNotice('');setEditing({type,original})}
+  const months=useMemo(()=>monthsInRange(filters.start,filters.end),[filters.start,filters.end])
+  const current=currentMonth(),prior=shiftMonth(current,-1)
+  const queryMonths=[...new Set([...months,...(activeEditor&&!activeEditor.original?[current,...(historyPrevious?[prior]:[])]:[])])]
+  const queries=useQueries({queries:queryMonths.map(month=>({queryKey:transactionsKey(uid,month),queryFn:({signal}:{signal:AbortSignal})=>loadMonth(uid,month,signal)}))})
+  const byMonth=new Map(queryMonths.map((month,i)=>[month,queries[i]]))
+  const selected=months.map(month=>byMonth.get(month)!)
+  const loading=selected.some(result=>result.isPending)
+  const fetching=selected.some(result=>result.isFetching)
+  const problem=selected.find(result=>result.isError)
+  const complete=!loading&&!problem&&selected.every(result=>result.data!==undefined)
+  const entries=complete?selected.flatMap(result=>result.data??[]):[]
+  const history=[...new Map([current,prior].flatMap(month=>byMonth.get(month)?.data??queryClient.getQueryData<Entry[]>(transactionsKey(uid,month))??[]).map(entry=>[entry.id,entry])).values()]
+  const historyLoading=queries.some((result,i)=>[current,prior].includes(queryMonths[i])&&result.isFetching)
+  const historyProblem=queries.find((result,i)=>[current,prior].includes(queryMonths[i])&&result.isError)
+  const historyMessage=historyProblem?dataError(historyProblem.error):''
+  const visible=filterEntries(entries,filters,workspace)
+  const totals=cashTotals(visible)
+  const mutation=useMutation({
+    mutationFn:(change:EntryChange)=>saveEntry(uid,change),
+    onSuccess:async(entry,change)=>{
+      const affected=[...new Set([entry.month,change.original?.month].filter((month):month is string=>!!month))]
+      await Promise.all(affected.map(month=>queryClient.cancelQueries({queryKey:transactionsKey(uid,month),exact:true})))
+      for(const month of affected){
+        const key=transactionsKey(uid,month)
+        if(queryClient.getQueryData<Entry[]>(key)!==undefined){
+          queryClient.setQueryData<Entry[]>(key,old=>[...(old??[]).filter(item=>item.id!==entry.id),...(!entry.deletedAt&&entry.month===month?[entry]:[])])
+        }else{
+          // Do not create an incomplete month cache from a single saved record.
+          await queryClient.invalidateQueries({queryKey:key,exact:true,refetchType:'active'})
+        }
+      }
+      setNotice(change.remove?'ลบรายการแล้ว':'บันทึกรายการแล้ว')
+    },
+  })
+  async function save(change:EntryChange){await mutation.mutateAsync(change)}
+  function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize)}
+  function selectMonth(month:string){const next=monthRange(month);setRange(next);setRangeMode('month');setRangeError('');patch(next)}
+  function applyRange(){
+    try{
+      const requested=monthsInRange(range.start,range.end)
+      if(requested.length>12)throw new Error('เลือกช่วงเวลาไม่เกิน 12 เดือนต่อครั้ง เพื่อลดการโหลดข้อมูล')
+      patch(range);setRangeError('')
+    }catch(error){setRangeError(dataError(error))}
+  }
+  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setShown(pageSize)}
+  function download(){
+    const url=URL.createObjectURL(new Blob([csvText(visible,workspace)],{type:'text/csv;charset=utf-8'}))
+    const link=document.createElement('a');link.href=url;link.download='my-money-'+filters.start+'_'+filters.end+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+  }
+  const categoryOptions=workspace.categories.items.filter(c=>!filters.type||c.type===filters.type)
+  const subcategoryOptions=categoryOptions.find(c=>c.id===filters.categoryId)?.children??[]
+  return <>
+    <header className="page-heading"><div><h1>รายการรับจ่าย</h1><p>บันทึก ค้นหา และจัดการรายการของคุณ</p></div><div className="heading-actions"><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
+    {notice&&<p className="success-text" role="status">{notice}</p>}
+    <section className="panel ledger-filter-panel" aria-label="ตัวกรองรายการ">
+      <div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={filters.start.slice(0,7)} onChange={selectMonth}/><button className="icon-button" aria-label="เดือนถัดไป" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><div className="period-presets"><button className="button compact" type="button" onClick={()=>selectMonth(current)}>เดือนนี้</button><button className="button compact" type="button" onClick={()=>selectMonth(prior)}>เดือนก่อน</button><button className={'button compact '+(rangeMode==='custom'?'primary':'')} type="button" onClick={()=>setRangeMode('custom')}>กำหนดช่วง</button></div></div>
+      {rangeMode==='custom'&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={range.start} onChange={start=>setRange(old=>({...old,start}))}/><DatePicker label="ถึง" value={range.end} onChange={end=>setRange(old=>({...old,end}))}/><button type="button" className="button primary" onClick={applyRange}>ใช้ช่วงนี้</button>{rangeError&&<p role="alert" className="error-text">{rangeError}</p>}</div>}
+      <div className="ledger-filters"><label className="field ledger-search">ค้นหารายการ<span className="search-input"><Search size={18}/><input type="search" value={filters.search} placeholder="ชื่อ หมวดหมู่ หรือหมายเหตุ" onChange={e=>patch({search:e.target.value})}/></span></label>
+      <label className="field">ประเภท<select value={filters.type} onChange={e=>patch({type:e.target.value,categoryId:'',subcategoryId:''})}><option value="">ทั้งหมด</option><option value="income">รายรับ</option><option value="expense">รายจ่าย</option></select></label>
+      <label className="field">สถานะ<select value={filters.status} onChange={e=>patch({status:e.target.value})}><option value="">ทั้งหมด</option><option value="settled">เสร็จสิ้น</option><option value="pending">รอดำเนินการ</option></select></label></div>
+      <details className="ledger-advanced"><summary>ตัวกรองเพิ่มเติม {filters.categoryId?'· กำลังกรองหมวดหมู่':''}</summary><div className="form-grid"><SearchSelect label="หมวดหมู่" value={filters.categoryId} options={[{value:'',label:'ทั้งหมด'},...categoryOptions.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))]} onChange={categoryId=>patch({categoryId,subcategoryId:''})}/><SearchSelect label="หมวดหมู่ย่อย" value={filters.subcategoryId} options={[{value:'',label:'ทั้งหมด'},...subcategoryOptions.map(c=>({value:c.id,label:c.name}))]} onChange={subcategoryId=>patch({subcategoryId})} disabled={!filters.categoryId}/></div></details>
+      <div className="filter-footer"><p className="small muted">{dateLabel(filters.start)} – {dateLabel(filters.end)} · อัปเดตตัวกรองอัตโนมัติ</p><button type="button" className="button ghost compact" onClick={reset}>ล้างตัวกรอง</button></div>
+    </section>
+    {loading?<section className="panel state-box" role="status">กำลังโหลดรายการ {selected.filter(q=>q.data!==undefined).length}/{months.length} เดือน…</section>:problem?<section className="panel state-box" role="alert"><h2>โหลดรายการไม่สำเร็จ</h2><p>{errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':dataError(problem.error)}</p><button className="button" type="button" disabled={fetching} onClick={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}>ลองใหม่</button></section>:<>
+      <div className="ledger-summary">
+        <section className="panel cash-card income"><div className="cash-label"><ArrowDownLeft size={19}/>รายรับจริง</div><strong>{money(totals.actualEarned)}</strong><p className="small muted">ไม่รวมเงินกู้</p></section>
+        <section className="panel cash-card expense"><div className="cash-label"><ArrowUpRight size={19}/>เงินออกจริง</div><strong>{money(totals.cashOut)}</strong><p className="small muted">ไม่รวมยอดซื้อผ่านบัตร</p></section>
+        <section className="panel cash-card remaining"><div className="cash-label"><Wallet size={19}/>เงินสดสุทธิ</div><strong>{money(totals.cashIn-totals.cashOut)}</strong><p className="small muted">รวมเงินกู้ที่ได้รับ หากมี</p></section>
+      </div>
+      <section className="panel ledger-panel"><div className="panel-head"><div><h2>รายการบันทึก</h2><p className="small muted" role="status">{visible.length} รายการ · ซื้อผ่านบัตร {money(totals.cardPurchases)}</p><p className="small muted">รอรับ {money(totals.pendingIncome)} · รอจ่าย {money(totals.pendingExpense)}</p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
+      {!visible.length?<div className="state-box"><Wallet size={28}/><h3>ไม่พบรายการ</h3><p>เพิ่มรายการใหม่หรือปรับตัวกรอง</p></div>:<div className="ledger-list">
+        <div className="ledger-row ledger-header" aria-hidden="true"><span>วันที่</span><span>รายการ / หมวดหมู่</span><span>สถานะ</span><span>จำนวนเงิน</span><span>จัดการ</span></div>
+        {visible.slice(0,shown).map(entry=>{
+          const category=workspace.categories.items.find(c=>c.id===entry.categoryId),method=workspace.methods.items.find(m=>m.id===entry.paymentMethodId)
+          const child=category?.children.find(c=>c.id===entry.subcategoryId)
+          return <article className="ledger-row" key={entry.id}><div className="ledger-date small muted">{dateLabel(entry.date)}</div><div className="ledger-name"><span className="category-icon" style={{background:(category?.color??'#6366f1')+'1a'}}>{category?.icon??'📦'}</span><div><strong>{entry.title}</strong><p className="small muted">{category?.name??entry.categoryId}{child?' / '+child.name:''}{method?' · '+method.name:''}</p>{entry.treatment==='cardPurchase'&&<p className="small muted">ซื้อผ่านบัตร · ครบกำหนด {entry.cardDue?dateLabel(entry.cardDue):'–'}</p>}{entry.treatment==='loanProceeds'&&<p className="small muted">เงินกู้ที่ได้รับ</p>}{linked(entry)&&<p className="small muted">เชื่อมกับแผน</p>}</div></div><span className={'tag ledger-status '+(entry.status==='pending'?'pending-tag':'settled-tag')}>{entry.status==='pending'?'รอดำเนินการ':'เสร็จสิ้น'}</span><strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong><div className="row-actions"><button className="icon-button" type="button" aria-label={'แก้ไข '+entry.title} disabled={linked(entry)||mutation.isPending} onClick={()=>openEditor(entry.type,entry)}><Pencil size={17}/></button><button className="icon-button danger" type="button" aria-label={'ลบ '+entry.title} disabled={linked(entry)||mutation.isPending} onClick={()=>{setNotice('');setDeleting(entry)}}><Trash2 size={17}/></button></div></article>
+        })}
+        {shown<visible.length&&<button className="button wide" type="button" onClick={()=>setShown(old=>old+pageSize)}>แสดงเพิ่ม ({visible.length-shown} รายการ)</button>}
+      </div>}
+      </section>
+    </>}
+    {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} onClose={closeEditor} save={save} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
+    {deleting&&<Editor title="ลบรายการ" description="รายการจะถูกเก็บประวัติแบบ soft delete และไม่นับในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?</p></Editor>}
+  </>
+}

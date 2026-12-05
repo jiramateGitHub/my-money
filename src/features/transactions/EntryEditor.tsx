@@ -1,0 +1,48 @@
+import { useRef, useState } from 'react'
+import { Editor } from '../../components/Editor'
+import { DatePicker } from '../../components/DatePicker'
+import { SearchSelect } from '../../components/SearchSelect'
+import { bangkokToday, dateLabel } from '../../lib/dates'
+import { minorInput, money, parseMinor } from '../../lib/money'
+import type { Workspace } from '../settings/schema'
+import { cardCycle, makeFields, repeatChoices, repeatDraft, suggestCategory } from './domain'
+import type { Entry, EntryDraft } from './domain'
+import type { EntryChange } from './repository'
+
+export function EntryEditor({workspace,history,original,type,onClose,save,loadHistory,historyLoading,historyMessage}:{workspace:Workspace;history:Entry[];original?:Entry;type:Entry['type'];onClose:()=>void;save:(change:EntryChange)=>Promise<void>;loadHistory:()=>void;historyLoading:boolean;historyMessage:string}){
+  const id=useRef(original?.id??crypto.randomUUID())
+  const [draft,setDraft]=useState<EntryDraft>(original?{type:original.type,title:original.title,date:original.date,amountMinor:original.amountMinor,categoryId:original.categoryId,subcategoryId:original.subcategoryId,paymentMethodId:original.paymentMethodId,status:original.status,treatment:original.treatment,note:original.note}:{type,title:'',date:bangkokToday(),amountMinor:0,categoryId:'',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',note:''})
+  const [amount,setAmount]=useState(original?minorInput(original.amountMinor):'')
+  const today=bangkokToday()
+  const patch=(value:Partial<EntryDraft>)=>setDraft(old=>({...old,...value}))
+  const categories=workspace.categories.items.filter(c=>c.type===draft.type&&(!c.archived||c.id===original?.categoryId)).sort((a,b)=>a.sortOrder-b.sortOrder)
+  const category=categories.find(c=>c.id===draft.categoryId)
+  const methods=workspace.methods.items.filter(m=>(!m.archived||m.id===original?.paymentMethodId)&&(draft.treatment==='cardPurchase'?m.kind==='credit':m.kind!=='credit')).sort((a,b)=>a.sortOrder-b.sortOrder)
+  const card=methods.find(m=>m.id===draft.paymentMethodId)?.card
+  const cycle=card&&draft.treatment==='cardPurchase'?(original?.cardId===draft.paymentMethodId&&original.date===draft.date&&original.cardDue?{cardDue:original.cardDue}:cardCycle(draft.date,card)):null
+  const repeats=repeatChoices(history,workspace,draft.type)
+  const suggestion=!original?suggestCategory(history,workspace,draft.type,draft.title):null
+  const suggested=workspace.categories.items.find(c=>c.id===suggestion?.categoryId)
+  const future=draft.date>today
+  function changeType(next:Entry['type']){if(next===draft.type)return;patch({type:next,categoryId:'',subcategoryId:null,treatment:'ordinary',paymentMethodId:null})}
+  function changeDate(date:string){patch({date,...(date>today?{status:'pending',treatment:'ordinary',paymentMethodId:workspace.methods.items.find(m=>m.id===draft.paymentMethodId)?.kind==='credit'?null:draft.paymentMethodId}: {})})}
+  function changeStatus(status:Entry['status']){patch({status,...(status==='pending'?{treatment:'ordinary',paymentMethodId:workspace.methods.items.find(m=>m.id===draft.paymentMethodId)?.kind==='credit'?null:draft.paymentMethodId}:{})})}
+  return <Editor title={original?'แก้ไขรายการ':'เพิ่มรายการ'} description="บันทึกรับจ่ายตามจริง หรือรายการที่รอดำเนินการ" onClose={onClose} onSave={async()=>{await save({id:id.current,fields:makeFields({...draft,amountMinor:parseMinor(amount)},workspace,original),original})}}>
+    <div className="form-grid">
+      <div className="entry-type full" role="group" aria-label="ประเภทรายการ">{(['income','expense'] as const).map(value=><button key={value} type="button" className={'button '+(draft.type===value?'primary':'')} aria-pressed={draft.type===value} onClick={()=>changeType(value)}>{value==='income'?'รายรับ':'รายจ่าย'}</button>)}</div>
+      {!original&&<div className="full"><SearchSelect label="ใช้รายการล่าสุด" value="" options={repeats.map(e=>({value:e.id,label:e.title+' · '+money(e.amountMinor)}))} onChange={id=>{const entry=repeats.find(e=>e.id===id);if(entry){const next=repeatDraft(entry,workspace);setDraft(next);setAmount(minorInput(next.amountMinor))}}} placeholder="เลือกรายการเดิม (ไม่บังคับ)" disabled={!repeats.length}/><div className="repeat-help"><span className="small muted">กรอกข้อมูลเดิมให้ ไม่บันทึกอัตโนมัติ</span><button className="button ghost compact" type="button" disabled={historyLoading} onClick={loadHistory}>ประวัติเดือนก่อน</button></div>{historyMessage&&<p className="small error-text" role="status">{historyMessage}</p>}</div>}
+      <DatePicker label="วันที่รายการ" value={draft.date} onChange={changeDate}/>
+      <label className="field">จำนวนเงิน (บาท)<input inputMode="decimal" required value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value)}/></label>
+      <label className="field full">ชื่อรายการ<input required maxLength={120} value={draft.title} onChange={e=>patch({title:e.target.value})} placeholder="เช่น ค่าอาหารกลางวัน"/></label>
+      <div className="full"><SearchSelect label="หมวดหมู่" required value={draft.categoryId} options={categories.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))} onChange={categoryId=>patch({categoryId,subcategoryId:null})}/></div>
+      {suggestion&&suggested&&(suggestion.categoryId!==draft.categoryId||suggestion.subcategoryId!==draft.subcategoryId)&&<div className="full suggestion"><div><strong>แนะนำจากประวัติ</strong><p className="small">{suggested.name}{suggestion.subcategoryId?' / '+(suggested.children.find(c=>c.id===suggestion.subcategoryId)?.name??''):''}</p></div><button type="button" className="button compact" onClick={()=>patch(suggestion)}>เลือกใช้</button></div>}
+      <div className="full"><SearchSelect label="หมวดหมู่ย่อย (ไม่บังคับ)" value={draft.subcategoryId??''} options={[{value:'',label:'ไม่ระบุ'},...(category?.children.filter(c=>!c.archived||c.id===original?.subcategoryId&&category.id===original?.categoryId).map(c=>({value:c.id,label:c.name+(c.archived?' (เก็บถาวร)':'')}))??[])]} onChange={value=>patch({subcategoryId:value||null})}/></div>
+      <label className="field">สถานะ<select value={draft.status} onChange={e=>changeStatus(e.target.value as Entry['status'])}><option value="settled" disabled={future}>เสร็จสิ้น</option><option value="pending">รอดำเนินการ</option></select></label>
+      <label className="field">{draft.type==='income'?'ประเภทรายรับ':'ลักษณะการชำระ'}<select value={draft.treatment} onChange={e=>patch({treatment:e.target.value as Entry['treatment'],paymentMethodId:null})}><option value="ordinary">ทั่วไป</option>{draft.type==='income'?<option value="loanProceeds" disabled={draft.status==='pending'}>เงินกู้ที่ได้รับ</option>:<option value="cardPurchase" disabled={draft.status==='pending'}>ซื้อผ่านบัตรเครดิต</option>}</select></label>
+      <div className="full"><SearchSelect label={draft.treatment==='cardPurchase'?'บัตรเครดิต':'วิธีชำระ (ไม่บังคับ)'} required={draft.treatment==='cardPurchase'} value={draft.paymentMethodId??''} options={[...(draft.treatment==='cardPurchase'?[]:[{value:'',label:'ไม่ระบุ'}]),...methods.map(m=>({value:m.id,label:m.name+(m.archived?' (เก็บถาวร)':''),search:m.provider}))]} onChange={value=>patch({paymentMethodId:value||null})}/></div>
+      {cycle&&<p className="full small muted">คาดว่าครบกำหนด {dateLabel(cycle.cardDue)} · ยังไม่นับเป็นเงินออกจริง</p>}
+      {future&&<p className="full small muted">วันที่ในอนาคตจะเป็นรายการรอดำเนินการ</p>}
+      <details className="full subsection" open={Boolean(original?.note)||undefined}><summary>รายละเอียดเพิ่มเติม</summary><label className="field">หมายเหตุ<textarea rows={2} maxLength={1000} value={draft.note} onChange={e=>patch({note:e.target.value})}/></label></details>
+    </div>
+  </Editor>
+}

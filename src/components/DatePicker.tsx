@@ -1,0 +1,36 @@
+import { useId, useRef, useState } from 'react'
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { bangkokToday, dateAt, dateLabel, monthLabel, shiftMonth } from '../lib/dates'
+
+export function DatePicker({label,value,onChange,mode='date',disabled=false,min}:{label:string;value:string;onChange:(value:string)=>void;mode?:'date'|'month';disabled?:boolean;min?:string}){
+  const id=useId()
+  const trigger=useRef<HTMLButtonElement>(null)
+  const [open,setOpen]=useState(false)
+  const [manual,setManual]=useState(value)
+  const [manualError,setManualError]=useState(false)
+  const [view,setView]=useState(value.slice(0,7)||bangkokToday().slice(0,7))
+  const today=bangkokToday()
+  const first=new Date(view+'-01T00:00:00Z').getUTCDay()
+  const count=Number(dateAt(view,31).slice(-2))
+  function close(){setOpen(false);trigger.current?.focus()}
+  function choose(next:string){if(min&&next<min)return;onChange(next);close()}
+  function applyManual(){
+    const pattern=mode==='date'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/
+    const date=mode==='month'?manual+'-01':manual
+    const parsed=new Date(date+'T00:00:00Z')
+    if(!pattern.test(manual)||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date||manual.slice(0,4)<'1900'||(min&&manual<min)){setManualError(true);return}
+    choose(manual)
+  }
+  function toggle(){if(open){close();return}setView(value.slice(0,7)||today.slice(0,7));setManual(value);setManualError(false);setOpen(true)}
+  const year=Number(view.slice(0,4))
+  return <div className="field date-field" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false)}} onKeyDown={event=>{if(open&&event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
+    <span id={id+'-label'}>{label}</span>
+    <button type="button" className="select-trigger" ref={trigger} disabled={disabled} aria-expanded={open} aria-labelledby={id+'-label '+id+'-value'} aria-controls={open?id+'-picker':undefined} onClick={toggle}><span id={id+'-value'}>{value?(mode==='date'?dateLabel(value):monthLabel(value)):'เลือกวันที่'}</span><CalendarDays size={17}/></button>
+    {open&&!disabled&&<div className="calendar-popup" id={id+'-picker'}>
+      <div className="calendar-head"><button type="button" className="icon-button" aria-label="ก่อนหน้า" disabled={year<=1900&&(mode==='month'||view.endsWith('-01'))} onClick={()=>setView(shiftMonth(view,mode==='date'?-1:-12))}><ChevronLeft size={18}/></button>
+      <strong>{mode==='date'?monthLabel(view):year}</strong><button type="button" className="icon-button" aria-label="ถัดไป" disabled={year>=9999&&(mode==='month'||view.endsWith('-12'))} onClick={()=>setView(shiftMonth(view,mode==='date'?1:12))}><ChevronRight size={18}/></button></div>
+      {mode==='date'?<><div className="calendar-grid">{['อา','จ','อ','พ','พฤ','ศ','ส'].map(day=><span className="small muted" key={day}>{day}</span>)}{Array.from({length:first},(_,i)=><span key={'blank'+i}/>)}{Array.from({length:count},(_,i)=>{const date=dateAt(view,i+1);return <button type="button" key={date} className={'calendar-day'+(date===value?' selected':'')+(date===today?' today':'')} aria-label={dateLabel(date)} aria-pressed={date===value} disabled={Boolean(min&&date<min)} onClick={()=>choose(date)}>{i+1}</button>})}</div></>:<div className="calendar-months">{Array.from({length:12},(_,i)=>{const month=year+'-'+String(i+1).padStart(2,'0');return <button type="button" className={'calendar-day'+(month===value?' selected':'')} key={month} aria-pressed={month===value} disabled={Boolean(min&&month<min)} onClick={()=>choose(month)}>{new Intl.DateTimeFormat('th-TH',{month:'short',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'))}</button>})}</div>}
+      <div className="calendar-footer"><button type="button" className="button compact" disabled={Boolean(min&&(mode==='date'?today:today.slice(0,7))<min)} onClick={()=>choose(mode==='date'?today:today.slice(0,7))}>{mode==='date'?'วันนี้':'เดือนนี้'}</button><label className="small muted">ระบุเอง<input aria-label={'ระบุ '+label} type={mode} value={manual} min={min} onChange={event=>{setManual(event.target.value);setManualError(false)}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();applyManual()}}}/></label><button type="button" className="button compact" onClick={applyManual}>ใช้</button>{manualError&&<p className="small error-text" role="alert">วันที่ไม่ถูกต้อง</p>}</div>
+    </div>}
+  </div>
+}

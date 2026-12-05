@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Timestamp } from 'firebase/firestore'
+import { seedWorkspace } from '../settings/schema'
+import { makeFields, transactionSchema } from './domain'
+import type { EntryDraft } from './domain'
+import { loadMonth, saveEntry } from './repository'
+const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),reads:0,writes:0,queryCalls:0}))
+vi.mock('../../lib/firestore',()=>({ownerDb:()=>({})}))
+vi.mock('firebase/firestore',async importOriginal=>{
+  const actual=await importOriginal<typeof import('firebase/firestore')>()
+  type Ref={path:string}
+  const snapshot=(path:string)=>({id:path.split('/').at(-1),exists:()=>store.docs.has(path),data:()=>store.docs.get(path)})
+  return {...actual,doc:(_db:unknown,path:string)=>({path}),collection:(_db:unknown,...path:string[])=>({path:path.join('/')}),
+    where:(...args:unknown[])=>({kind:'where',args}),orderBy:()=>({kind:'order'}),documentId:()=>({}),limit:(n:number)=>({kind:'limit',n}),startAfter:(cursor:{id:string})=>({kind:'cursor',cursor}),
+    query:(ref:Ref,...constraints:{kind:string;args?:unknown[];n?:number;cursor?:{id:string}}[])=>({ref,constraints}),
+    getDocsFromServer:async({ref,constraints}:{ref:Ref;constraints:{kind:string;args?:unknown[];n?:number;cursor?:{id:string}}[]})=>{
+      store.queryCalls++
+      let docs=[...store.docs.keys()].filter(path=>path.startsWith(ref.path+'/')).map(snapshot)
+      for(const c of constraints.filter(c=>c.kind==='where'))docs=docs.filter(s=>s.data()?.[String(c.args?.[0])]===c.args?.[2])
+      docs.sort((a,b)=>String(b.id).localeCompare(String(a.id)))
+      const cursor=constraints.find(c=>c.kind==='cursor')?.cursor
+      if(cursor)docs=docs.slice(docs.findIndex(d=>d.id===cursor.id)+1)
+      docs=docs.slice(0,constraints.find(c=>c.kind==='limit')?.n??docs.length)
+      return {docs,size:docs.length}
+    },
+    serverTimestamp:()=>actual.Timestamp.now(),
+    runTransaction:async(_db:unknown,callback:(tx:unknown)=>Promise<unknown>)=>{
+      const pending:(()=>void)[]=[]
+      const result=await callback({get:async(ref:Ref)=>{store.reads++;return snapshot(ref.path)},set:(ref:Ref,value:Record<string,unknown>)=>pending.push(()=>{store.docs.set(ref.path,value);store.writes++}),update:(ref:Ref,value:Record<string,unknown>)=>pending.push(()=>{store.docs.set(ref.path,{...store.docs.get(ref.path),...value});store.writes++})})
+      pending.forEach(apply=>apply());return result
+    },
+  }
+})
+const root='users/test-owner'
+const today='2026-12-01'
+function fields(change:Partial<EntryDraft>={}){
+  const workspace=seedWorkspace('2026-12')
+  workspace.methods.items.push({id:'card',name:'บัตรทดสอบ',kind:'credit',provider:'',color:'#6366f1',sortOrder:3,archived:false,card:{limitMinor:null,cutDay:5,payDay:25}})
+  return makeFields({title:'test',type:'expense',date:today,amountMinor:100,categoryId:'food',subcategoryId:null,paymentMethodId:'cash',status:'settled',treatment:'ordinary',note:'',...change},workspace,undefined,'2026-12-09')
+}
+beforeEach(()=>{store.docs.clear();store.reads=0;store.writes=0;store.queryCalls=0})
+describe('transaction repository (mock SDK)',()=>{
+  it('creates once with stable ID and permits identical retry without another write',async()=>{
+    const change={id:'one',fields:fields()}
+    const entry=await saveEntry('test-owner',change)
+    expect(entry.revision).toBe(1);expect(store.writes).toBe(1)
+    await saveEntry('test-owner',change);expect(store.writes).toBe(1)
+  })
+  it('edits with revision and moves month, rejects stale updates',async()=>{
+    const original=await saveEntry('test-owner',{id:'one',fields:fields()})
+    const next=await saveEntry('test-owner',{id:'one',original,fields:fields({date:'2026-11-30',amountMinor:200})})
+    expect(next.month).toBe('2026-11');expect(next.revision).toBe(2)
+    await expect(saveEntry('test-owner',{id:'one',original,fields:fields()})).rejects.toThrow()
+    expect(store.writes).toBe(2)
+  })
+  it('soft deletes pending and excludes it from month query',async()=>{
+    const original=await saveEntry('test-owner',{id:'one',fields:fields({status:'pending'})})
+    const deleted=await saveEntry('test-owner',{id:'one',fields:original,original,remove:true})
+    expect(deleted.planningRelevant).toBe(false);expect(transactionSchema.parse(deleted).deletedAt).not.toBeNull()
+    expect(await loadMonth('test-owner','2026-12')).toEqual([])
+  })
+  it('paginates complete month and excludes other month',async()=>{
+    const row=fields()
+    for(let i=0;i<201;i++)store.docs.set(root+'/transactions/'+String(i).padStart(3,'0'),{...row,schemaVersion:1,revision:1,deletedAt:null,createdAt:Timestamp.now(),updatedAt:Timestamp.now()})
+    store.docs.set(root+'/transactions/other',{...row,month:'2026-11'})
+    expect(await loadMonth('test-owner','2026-12')).toHaveLength(201);expect(store.queryCalls).toBe(2)
+  })
+  it('creates card-cycle guard and rejects changes to confirmed statement',async()=>{
+    const change={id:'one',fields:fields({paymentMethodId:'card',treatment:'cardPurchase'})}
+    const original=await saveEntry('test-owner',change)
+    expect(store.docs.get(root+'/adjustments/card-guard:card:2026-12')?.revision).toBe(1)
+    expect(store.writes).toBe(2)
+    store.docs.set(root+'/statements/card:2026-12',{})
+    await expect(saveEntry('test-owner',{...change,original,remove:true})).rejects.toThrow()
+    expect(store.writes).toBe(2)
+  })
+})

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Editor } from '../../components/Editor'
+import { DatePicker } from '../../components/DatePicker'
+import { SearchSelect } from '../../components/SearchSelect'
 import { useMutation } from '@tanstack/react-query'
 import { Archive, CalendarDays, ChevronDown, CreditCard, FolderOpen, Pencil, Plus, RefreshCw, Settings, Wallet, X } from 'lucide-react'
 import { queryClient } from '../../lib/queryClient'
-import { dataError } from '../../lib/errors'
 import { bangkokToday, currentMonth, monthLabel } from '../../lib/dates'
 import { minorInput, money, parseMinor } from '../../lib/money'
 import { saveWorkspace } from './repository'
@@ -18,22 +20,6 @@ const replace = <T extends {id:string}>(items:T[],item:T) => items.some(old=>old
 const icons = ['📦','💰','💼','🍽️','☕','🚆','🏠','🩺','🛍️','🔄','🎬','💳','💡','🎓','✈️','🎁','🐾','📱']
 const emptyCategory = (type:Category['type'],items:Category[]):Category => ({id:crypto.randomUUID(),name:'',type,icon:'📦',color:'#6366f1',sortOrder:nextOrder(items.filter(c=>c.type===type)),archived:false,children:[]})
 const emptyMethod = (items:PaymentMethod[]):PaymentMethod => ({id:crypto.randomUUID(),name:'',kind:'bank',provider:'',color:'#6366f1',sortOrder:nextOrder(items),archived:false})
-
-function Editor({title,description,children,onClose,onSave}:{title:string;description:string;children:ReactNode;onClose:()=>void;onSave:()=>Promise<void>}){
-  const dialog=useRef<HTMLDialogElement>(null)
-  const [busy,setBusy]=useState(false)
-  const [error,setError]=useState('')
-  useEffect(()=>{const element=dialog.current;element?.showModal();return()=>element?.close()},[])
-  async function submit(event:FormEvent){event.preventDefault();if(busy)return;setBusy(true);setError('')
-    try{await onSave();onClose()}catch(error){setError(dataError(error));setBusy(false)}
-  }
-  return <dialog className="editor" ref={dialog} aria-labelledby="editor-title" onCancel={event=>{event.preventDefault();if(!busy)onClose()}}>
-    <form onSubmit={submit} onInvalid={event=>{const target=event.target;if(target instanceof HTMLElement){const details=target.closest("details");if(details)details.open=true}}}><header className="editor-header"><div><h2 id="editor-title">{title}</h2><p className="muted">{description}</p></div><button className="icon-button" type="button" aria-label="ปิด" disabled={busy} onClick={onClose}><X size={21}/></button></header>
-      <div className="editor-body"><fieldset disabled={busy}>{children}</fieldset>{error&&<p className="error-text" role="alert">{error}</p>}</div>
-      <footer className="editor-footer"><button type="button" className="button" onClick={onClose} disabled={busy}>ยกเลิก</button><button className="button primary" type="submit" disabled={busy}>{busy?'กำลังบันทึก…':'บันทึก'}</button></footer>
-    </form>
-  </dialog>
-}
 
 function CategoryEditor({value,isNew,data,save,onClose}:{value:Category;isNew:boolean;data:Workspace;save:Save;onClose:()=>void}){
   const [draft,setDraft]=useState(value)
@@ -97,11 +83,11 @@ function FinanceEditor({data,save,onClose}:{data:Workspace;save:Save;onClose:()=
   const moneyField=(key:keyof typeof amounts,label:string,optional=false)=><label className="field">{label}<input inputMode="decimal" required={!optional} value={amounts[key]} onChange={e=>setAmounts(old=>({...old,[key]:e.target.value}))} placeholder="0.00"/></label>
   return <Editor title="รายได้และงบประมาณ" description="กำหนดสมมติฐานสำหรับคาดการณ์ ไม่ใช่รายการเงินจริง" onClose={onClose} onSave={saveFinance}>
     <div className="form-grid">
-      <label className="field full">เดือนที่เริ่มใช้<input type="month" required min={base.effectiveMonth>currentMonth()?base.effectiveMonth:currentMonth()} value={draft.effectiveMonth} onChange={e=>patch({effectiveMonth:e.target.value})}/></label>
+      <div className="full"><DatePicker label="เดือนที่เริ่มใช้" mode="month" min={base.effectiveMonth>currentMonth()?base.effectiveMonth:currentMonth()} value={draft.effectiveMonth} onChange={effectiveMonth=>patch({effectiveMonth})}/></div>
       {moneyField('salary','เงินเดือน (บาท)')}<label className="field">วันที่รับเงินเดือน<input required type="number" min={1} max={31} value={draft.salaryDay} onChange={e=>patch({salaryDay:Number(e.target.value)})}/></label>
-      <label className="field full">หมวดเงินเดือน<select value={draft.salaryCategoryId} onChange={e=>patch({salaryCategoryId:e.target.value})}>{income.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
+      <div className="full"><SearchSelect label="หมวดเงินเดือน" value={draft.salaryCategoryId} options={income.map(c=>({value:c.id,label:c.name}))} onChange={salaryCategoryId=>patch({salaryCategoryId})}/></div>
       {moneyField('extra','รายได้ประจำอื่น (บาท)')}<label className="field">วันที่รับรายได้อื่น<input required type="number" min={1} max={31} value={draft.extraDay} onChange={e=>patch({extraDay:Number(e.target.value)})}/></label>
-      <label className="field full">หมวดรายได้ประจำอื่น<select value={draft.extraCategoryId} onChange={e=>patch({extraCategoryId:e.target.value})}>{income.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
+      <div className="full"><SearchSelect label="หมวดรายได้ประจำอื่น" value={draft.extraCategoryId} options={income.map(c=>({value:c.id,label:c.name}))} onChange={extraCategoryId=>patch({extraCategoryId})}/></div>
       {moneyField('living','งบใช้จ่ายทั่วไป (บาท)')}{moneyField('other','รายจ่ายอื่นตามแผน (บาท)')}{moneyField('target','เป้าหมายเงินเหลือขั้นต่ำ (บาท)')}
     </div>
     <details className="subsection"><summary>งบประมาณแยกตามหมวด ({budgets.length})</summary><p className="small muted">ยอดรวมงบหมวดต้องไม่เกินงบใช้จ่ายทั่วไป</p>
@@ -109,10 +95,10 @@ function FinanceEditor({data,save,onClose}:{data:Workspace;save:Save;onClose:()=
       <button type="button" className="button compact" disabled={budgets.length>=expenses.length} onClick={()=>{const next=expenses.find(c=>!budgets.some(b=>b.id===c.id));if(next)setBudgets(old=>[...old,{id:next.id,amount:'0.00'}])}}><Plus size={16}/>เพิ่มงบหมวด</button>
     </details>
     <details className="subsection"><summary>รายได้ครั้งเดียว ({additions.length})</summary>
-      {additions.map(item=><div className="addition-row form-grid" key={item.id}><label className="field full">ชื่อรายได้<input required value={item.name} onChange={e=>setAdditions(old=>replace(old,{...item,name:e.target.value}))}/></label><label className="field">วันที่<input type="date" required value={item.date} onChange={e=>setAdditions(old=>replace(old,{...item,date:e.target.value}))}/></label><label className="field">บาท<input inputMode="decimal" required value={item.amount} onChange={e=>setAdditions(old=>replace(old,{...item,amount:e.target.value}))}/></label><label className="field">หมวด<select value={item.categoryId} onChange={e=>setAdditions(old=>replace(old,{...item,categoryId:e.target.value}))}>{income.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button type="button" className="button danger" onClick={()=>setAdditions(old=>old.filter(a=>a.id!==item.id))}>นำออก</button></div>)}
+      {additions.map(item=><div className="addition-row form-grid" key={item.id}><label className="field full">ชื่อรายได้<input required value={item.name} onChange={e=>setAdditions(old=>replace(old,{...item,name:e.target.value}))}/></label><DatePicker label="วันที่" value={item.date} onChange={date=>setAdditions(old=>replace(old,{...item,date}))}/><label className="field">บาท<input inputMode="decimal" required value={item.amount} onChange={e=>setAdditions(old=>replace(old,{...item,amount:e.target.value}))}/></label><label className="field">หมวด<select value={item.categoryId} onChange={e=>setAdditions(old=>replace(old,{...item,categoryId:e.target.value}))}>{income.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button type="button" className="button danger" onClick={()=>setAdditions(old=>old.filter(a=>a.id!==item.id))}>นำออก</button></div>)}
       <button type="button" className="button compact" onClick={()=>setAdditions(old=>[...old,{id:crypto.randomUUID(),date:bangkokToday(),name:'',amountMinor:0,amount:'',categoryId:draft.extraCategoryId}])}><Plus size={16}/>เพิ่มรายได้</button>
     </details>
-    <details className="subsection"><summary>เงินสดตั้งต้น (ไม่บังคับ)</summary><div className="form-grid">{moneyField('opening','เงินสดต้นเดือน (บาท)',true)}<label className="field">เดือนตั้งต้น<input type="month" required value={draft.openingMonth} onChange={e=>patch({openingMonth:e.target.value})}/></label></div></details>
+    <details className="subsection"><summary>เงินสดตั้งต้น (ไม่บังคับ)</summary><div className="form-grid">{moneyField('opening','เงินสดต้นเดือน (บาท)',true)}<DatePicker label="เดือนตั้งต้น" mode="month" value={draft.openingMonth} onChange={openingMonth=>patch({openingMonth})}/></div></details>
   </Editor>
 }
 
@@ -157,7 +143,7 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
           <button className="button wide" type="button" disabled={refreshing} onClick={()=>setEdit({kind:'finance'})}>แก้ไขสมมติฐาน</button>
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Settings size={20}/></span><div><h2>การแสดงผล</h2><p className="small muted">ภาษาไทย · บาท (THB)</p></div></div><button className="icon-button" aria-label="แก้ไขการแสดงผล" onClick={()=>setEdit({kind:'preferences'})} disabled={refreshing}><Pencil size={17}/></button></div><div className="setting-line"><span><CalendarDays size={18}/>ช่วงคาดการณ์</span><strong>{data.preferences.forecastMonths} เดือน</strong></div></section>
-        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2><p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p><p className="small muted">นำเข้าและสำรองข้อมูลจะเปิดใน Phase 5</p></section>
+        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2><p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p><p className="small muted">นำเข้าและสำรองข้อมูลจะเปิดใน Phase 5</p><Link className="button wide" to="/reports">เปิดรายงาน</Link></section>
       </div>
     </div>
     {edit?.kind==='category'&&<CategoryEditor value={edit.value} isNew={edit.isNew} data={data} save={save} onClose={close}/>}

@@ -722,8 +722,8 @@ No additional phase required to complete MVP. Import/backup minimal as agreed; C
 
 | Phase | Status | Notes |
 |---|---|---|
-| 1 | Implemented — pending Firebase verification | React shell, auth, masters/config; 27/27 unit/mock SDK tests; Build/Lint pass. Owner must configure Firebase and verify actual login, Rules and persistence. |
-| 2 | Not started | |
+| 1 | Completed (owner-reported acceptance) | Owner configured Firebase, logged in and marked the manual acceptance checklist complete. 27/27 tests; Codex synthetic responsive QA passed. Emulator verification remains a release regression task. |
+| 2 | Implemented — pending live acceptance | Transactions CRUD, history, period filters, CSV, card metadata, shared controls; 49/49 cumulative unit/mock SDK tests. Verify real Firestore index, persistence and responsive interactions with Codex. |
 | 3 | Not started | |
 | 4 | Not started | |
 | 5 | Not started | |
@@ -735,15 +735,23 @@ No additional phase required to complete MVP. Import/backup minimal as agreed; C
 - Normal bootstrap requires five document reads (mock test); first initialization reads again in transaction and creates only missing documents. Cache reused across menus. Config revision checks and atomic snapshot; snapshots in monthlyConfigs represent effective-month boundaries; future resolver chooses latest effective snapshot/default not after requested month. No production quota measurement yet.
 - Dev URL http://localhost:3000; Vite relative base './' supports GitHub Pages project/root URLs with HashRouter. Default branch is main. Five mobile menu links during Phase 1; add-entry action follows Phase 2.
 - Tests: strict TypeScript / production Build / ESLint pass; Vitest 27/27 (12 money/date, 10 schema, 5 mocked repository); visual QA on actual login and isolated synthetic settings at desktop 1440/mobile 390/320 including narrow dialog. No production auth bypass, fixture removed. Build login JS 131.85 KiB-equivalent reported kB gzip; protected OwnerApp 168.33 kB gzip, SettingsPage 7.39 kB gzip. Vite reports a >500 kB uncompressed protected chunk (Firebase/validation), deliberately lazy loaded after authentication; no size warning suppression.
-- Remaining Phase 1 gate: owner creates Spark/Firestore Standard + Email/Password account, fills ignored .env.local with the variable names in §15.2, replaces owner UID placeholder in firestore.rules and publishes Rules, then verifies owner login, actual Settings save/reload, sign-out and unauthorized/other UID denial. Do not mark Phase 1 complete before verification. Firebase Emulator/Rules tests still pending. No credentials or personal files read/written.
+- Owner subsequently confirmed Firebase setup, real login and marked the manual acceptance checklist complete; Phase 1 closed on owner-reported acceptance. Codex reported synthetic Settings CRUD and responsive checks at 320/390/768/1024/1440px, not live persistence. Emulator verification is still pending for release; do not misrepresent mock tests as real Firebase security verification.
 
-### 16.5 MVP acceptance & decisions
+### 16.5 Phase 2 implementation notes (2026-12-09)
+
+- Transactions route lazy-loaded after authentication. Income/expense create/edit/soft delete, status/date validation, actual cash totals (card purchases and loan proceeds distinguished), pending totals, month/custom range search/filter, CSV export, Quick Repeat and explicit category suggestions implemented. Mobile center quick add and desktop quick add; Reports accessible through Settings. Reusable Editor, SearchSelect and Thai Gregorian DatePicker shared with Settings where appropriate.
+- Firestore canonical transaction schema in feature domain/repository. Month query filters deletedAt=null + month, orders date descending, uses implicit document-ID tie-break and document cursor, pages 200 until complete. Render 50 at a time locally; custom range explicitly applied, max 12 months per selection to bound reads. Cached current/selected months reused, previous month history loaded only when requested; no per-keystroke queries or realtime listeners. No derived summary writes.
+- Save ordinary entry uses one transactional document read and one write for stable create ID/idempotence and revision protection (rather than blind setDoc). Cache updated only for complete affected months, incomplete active scope refetched; no whole-ledger reload. Card purchases persist billingMonth/cardDue, advance sparse cycle guards atomically (extra reads/write). Card entries are not cash out. Before Phase 3, confirmed-cycle changes and linked payments are blocked rather than risking reconciliation errors. Plan matching, forecast, statements and linked edit/delete behavior are Phase 3–4 work, not implemented as fake placeholders.
+- Tests: 49 cumulative (27 existing + 17 transaction domain + 5 mocked repository); cursor pagination, idempotence, revision conflicts, soft-delete and card guard. Visual QA with synthetic cached rows and isolated entry at 320/390/768/1024/1440px; fixed calendar half-column stretch, select scrolling and narrow filter layout. Temporary fixture removed and managed preview stopped. No live transactions created or personal data inspected. Production protected chunk remains above Vite warning threshold; Transactions lazy-loaded separately, no new dependencies.
+- Live acceptance: ensure transactions composite index from firestore.indexes.json is enabled in Firebase project (deploy indexes only if not already present). Owner runs dev server, logs in, then Codex tests actual app with uniquely named synthetic QA entries; edit/move month, reload, pending/settled, card date/cash semantics, repeat/suggestion, filters and CSV. Clean up only test entries via UI. Test 320/390/768/1024/1440px. Report actual persistence separately from fixtures, avoid credential exposure or existing-data changes. No production quota measurement yet.
+
+### 16.6 MVP acceptance & decisions
 
 All five menus working with persistent data, v0.6 journeys preserved excluding demo utilities. Financial rules and security tests pass, minimal import/backup validated, real data protected, GitHub Pages deployed, quota measured and no paid services. Stop adding features once MVP works
 
 Design decisions: React/Vite, Tailwind v4/custom tokens, HashRouter, Fontsource, Standard Firestore, owner UID-only rules, memory-only cache, master singleton docs, canonical transactions, sparse adjustments, client-derived forecast, five phases. Clarifications beyond prototype: explicit rollover, billingMonth anchored by cutoff, Bangkok real dates and concurrent mutation safeguards. Quota targets/schema require validation in development; no production result claimed
 
-### 16.6 Official references
+### 16.7 Official references
 
 Checked 2026-12-09; verify versions/limits at implementation:
 - https://vite.dev/guide/

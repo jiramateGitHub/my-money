@@ -7,3 +7,16 @@ export function bangkokToday(now = new Date()): string {
 }
 export const currentMonth = () => bangkokToday().slice(0, 7)
 export const monthLabel = (month: string) => new Intl.DateTimeFormat('th-TH-u-ca-gregory', {month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'))
+export function shiftMonth(month:string,offset:number):string {
+  const [year,m]=month.split('-').map(Number)
+  const date=new Date(0);date.setUTCFullYear(year,m-1+offset,1)
+  return String(date.getUTCFullYear()).padStart(4,'0')+'-'+String(date.getUTCMonth()+1).padStart(2,'0')
+}
+export function dateAt(month:string,day:number):string {
+  const [year,m]=month.split('-').map(Number)
+  const date=new Date(0);date.setUTCFullYear(year,m,0)
+  return month+'-'+String(Math.min(Math.max(day,1),date.getUTCDate())).padStart(2,'0')
+}
+export function dateLabel(date:string):string {
+  return new Intl.DateTimeFormat('th-TH-u-ca-gregory',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'))
+}
