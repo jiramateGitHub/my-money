@@ -890,6 +890,128 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .plan-summary-card > p { font-size:.77rem; }
       .plan-summary-card:not(.remaining) > strong { font-size:clamp(1rem,4.2vw,1.3rem); }
     }
+    /* Shared page layout and visual tokens. Keep page-specific hierarchy, not page-specific styles. */
+    :root {
+      --page-gap:16px; --panel-pad:18px; --control-radius:11px;
+      --positive:#076c50; --positive-soft:#e3f7ed; --neutral-soft:#f1f2f8; --focus-ring:var(--accent);
+    }
+    .page-content { display:grid; align-content:start; gap:var(--page-gap); }
+    .page-content > *, .page-content .page-columns > * { min-width:0; }
+    .page-content > :is(.heading,.hero,.quick-actions,.panel,.report-grid,.dashboard-grid,.pending-strip) { margin:0; }
+    .page-content .heading { align-items:center; gap:12px 20px; }
+    .page-content .heading > div:first-child { min-width:0; }
+    .page-content .heading p { font-size:.86rem; margin-top:4px; }
+    .page-content .heading .inline { gap:8px; }
+    .page-content .planning-screen { gap:var(--page-gap); }
+    .page-content .planning-screen > .heading { margin:0; }
+    .page-content .panel-head { align-items:center; }
+    .page-content .fin-grid,.page-content .report-grid,.page-columns { align-items:start; gap:var(--page-gap); }
+    .page-content .fin-grid > .fin-panel { margin:0; }
+    .page-content :is(.fin-panel,.category-panel,.settings-panel,.filters,.report-table,.chart-panel) { padding:var(--panel-pad); }
+    .page-content .list-panel { padding-inline:var(--panel-pad); }
+    .page-content .plan-schedule { padding-inline:var(--panel-pad); }
+    .page-content .plan-month-bar { padding:12px var(--panel-pad); }
+    .page-content :is(.button,.control-trigger,.date-trigger) { border-radius:var(--control-radius); }
+    .page-content :is(.tag,.status) { line-height:1.35; }
+    .page-content .amount.income { color:var(--positive); }
+    .page-content .button .icon { flex:none; }
+    .page-content .summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    .summary-grid > * { min-width:0; }
+    .summary-card { text-align:left; color:var(--text); width:100%; font:inherit; }
+    .summary-card .summary-label > span:first-child { overflow-wrap:anywhere; }
+    .summary-card.income .metric-icon { background:var(--positive-soft); color:var(--positive); }
+    .summary-card.income > strong { color:var(--positive); }
+    .summary-card.expense .metric-icon { background:var(--rose); color:var(--expense); }
+    .summary-card.expense > strong { color:var(--expense); }
+    button.summary-card:hover { border-color:var(--accent); }
+    .summary-card .summary-label .metric-icon { flex:none; }
+    .page-content .pay-line { grid-template-columns:36px minmax(0,1fr) minmax(0,auto); align-items:center; gap:8px 12px; padding:12px 0; }
+    .page-content .pay-line > .emoji { width:36px; height:36px; }
+    .page-content .pay-line > div:last-child:not(:nth-child(2)) { grid-column:3; display:grid; justify-items:end; gap:4px; text-align:right; }
+    .page-content .pay-line > :last-child:not(:nth-child(2)) { justify-self:end; grid-column:3; }
+    .page-content .pay-line .button { min-height:44px; border-color:var(--line); }
+    .page-content .pay-line .status { margin-top:4px; white-space:normal; }
+    .page-content .pay-line > .amount,.page-content .pay-line .amount { text-align:right; font-weight:650; }
+    .page-content .ledger-table th,.page-content .report-table th { background:var(--neutral-soft); }
+    .page-content .report-table th,.page-content .report-table td { padding:8px 6px; }
+    .page-content .report-table .button { padding-inline:4px; }
+    .page-content .report-bar { background:var(--neutral-soft); }
+    .page-content .report-table .report-bar span { background:var(--positive); }
+    .page-content .report-table .report-bar.expense-bar span { background:var(--expense); }
+    .page-content .ledger-filters { grid-template-columns:minmax(0,1.65fr) repeat(2,minmax(0,1fr)) minmax(0,1.35fr); gap:10px; }
+    .page-content .ledger-filters > .search,.page-content .ledger-filters > .period-field { grid-column:auto; }
+    .page-content .ledger-extra .filter-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .page-content .ledger-extra > summary,.page-content .details-panel > summary { min-height:44px; }
+    .page-content .settings-layout { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(285px,1fr); align-items:start; gap:var(--page-gap); }
+    .settings-stack,.page-content .settings-grid { display:grid; gap:var(--page-gap); max-width:none; min-width:0; }
+    .settings-stack > *, .page-content .settings-grid > * { margin:0; min-width:0; }
+    .settings-section > summary { display:flex; align-items:center; gap:10px; list-style:none; }
+    .settings-section > summary::-webkit-details-marker { display:none; }
+    .settings-section > summary .metric-icon { flex:none; }
+    .settings-section > summary > span:nth-child(2) { flex:1; min-width:0; }
+    .settings-section > summary strong { display:block; color:var(--text); }
+    .settings-section > summary .small { display:block; font-weight:400; margin-top:2px; }
+    .settings-section > summary > .icon { width:17px; height:17px; color:var(--muted); }
+    .settings-section[open] > summary > .icon { transform:rotate(180deg); }
+    .settings-section[open] > summary { padding-bottom:12px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+    .settings-section > .category-panel { border:0; box-shadow:none; padding:0; margin:0; }
+    .settings-section .master-row { padding:7px 6px; }
+    .settings-section .master-name { flex:1 1 120px; }
+    .settings-section .master-actions { justify-content:flex-end; }
+    .settings-section .master-name .button { padding-inline:4px; }
+    .settings-section .fin-section:last-child { margin-bottom:0; }
+    .report-detail-list > .panel-head { padding:9px 0; margin:0; }
+    .report-detail-list > .panel-head + .panel-head { border-top:1px solid var(--line); }
+    @media(max-width:1180px) and (min-width:901px), (max-width:850px) {
+      .page-content .ledger-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .page-content .ledger-filters > .search { grid-column:1/-1; }
+      .page-content .ledger-filters > .period-field { grid-column:1/-1; }
+      .page-content .ledger-extra .filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .page-content .settings-layout { grid-template-columns:minmax(0,1fr); }
+      .page-content .settings-grid { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+      .page-content .settings-grid > :last-child { grid-column:1/-1; }
+    }
+    @media(max-width:760px) {
+      .page-content .report-grid,.page-content .fin-grid { grid-template-columns:minmax(0,1fr); }
+    }
+    @media(max-width:600px) {
+      :root { --page-gap:11px; --panel-pad:12px; }
+      .page-content .heading { gap:8px; }
+      .page-content .heading > .inline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
+      .page-content .heading > .inline .button { min-width:0; padding-inline:6px; }
+      .page-content .heading > .period { width:100%; }
+      .page-content .heading > .period > .control-wrap { flex:1; min-width:0; }
+      .page-content .summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; border:1px solid var(--line);
+        border-radius:var(--radius); background:var(--surface); overflow:hidden; }
+      .page-content .summary-grid > .summary-card { border:0; border-radius:0; box-shadow:none; padding:10px 12px; gap:3px; }
+      .page-content .summary-grid > .summary-card:nth-child(2) { border-left:1px solid var(--line); }
+      .page-content .summary-grid > .summary-card.remaining { grid-column:1/-1; grid-row:1; border-bottom:1px solid #dcd6fa; }
+      .page-content .summary-grid > .summary-card .metric-icon { display:none; }
+      .page-content .summary-grid > .summary-card > strong { font-size:clamp(1rem,4.2vw,1.3rem); }
+      .page-content .summary-grid > .summary-card.remaining > strong { font-size:clamp(1.15rem,4.8vw,1.55rem); }
+      .page-content .summary-grid > .summary-card > p { font-size:.77rem; }
+      .page-content .pay-line { grid-template-columns:32px minmax(0,1fr) minmax(0,40%); align-items:start; gap:7px 8px; }
+      .page-content .pay-line > .emoji { width:32px; height:32px; }
+      .page-content .pay-line > :last-child:not(:nth-child(2)) { grid-column:3; grid-row:1; }
+      .page-content .pay-line .button { min-width:64px; padding-inline:8px; }
+      .page-content .pay-line .status { font-size:.73rem; }
+      .page-content .settings-grid { grid-template-columns:minmax(0,1fr); }
+      .settings-section .master-actions { justify-content:flex-start; }
+      .page-content .report-table td,.page-content .report-table th { padding-inline:3px; }
+      .page-content .ledger-table td.actions { align-self:start; }
+      .page-content .ledger-table td.actions .button { width:44px; }
+    }
+    @media(max-width:380px) {
+      .page-content .ledger-extra .filter-grid { grid-template-columns:minmax(0,1fr); }
+      .page-content .pay-line { grid-template-columns:28px minmax(0,1fr) minmax(0,40%); gap:6px; }
+      .page-content .pay-line > .emoji { width:28px; height:28px; }
+      .page-content .settings-section .master-actions { flex-basis:100%; }
+      .page-content .report-table table { table-layout:fixed; }
+      .page-content .report-table :is(th,td):first-child { width:42%; }
+      .page-content .report-table :is(th,td):nth-child(2) { width:38%; }
+      .page-content .report-table :is(th,td):nth-child(3) { width:20%; }
+      .page-content .report-table td.money { font-size:.82rem; overflow-wrap:anywhere; }
+    }
   </style>
 </head>
 <body>
@@ -1068,7 +1190,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function heading(title, description, actions = "") {
-      return `<div class="heading"><div><h1 id="page-title" tabindex="-1">${title}</h1><p>${description}</p></div>${actions}</div>`;
+      return `<div class="heading"><div><h1 id="page-title" tabindex="-1">${title}</h1>${description ? `<p>${description}</p>` : ""}</div>${actions}</div>`;
     }
 
     function emptyState(title, copy, action = "") {
@@ -1089,16 +1211,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function metrics(summary) {
-      const metricCard = (title, value, desc, image, modifier, attrs) => {
-        const content = `<span class="metric-top"><span class="metric-icon ${modifier}-icon">${icon(image)}</span>${attrs ? icon("arrow") : ""}</span>
-          <span class="metric-label">${title}</span><strong class="metric-value amount ${modifier}">${money(value)}</strong>
-          <span class="small muted">${desc}</span>`;
-        return attrs ? `<button type="button" class="panel metric ${modifier}-card" ${attrs}>${content}</button>` : `<div class="panel metric net">${content}</div>`;
-      };
-      return `<div class="cards">
-        ${metricCard("บันทึกรายรับ", summary.settled.income, "รวมเงินกู้ที่บันทึกเป็นเงินเข้า", "inbound", "income", drillAttributes("income", "settled"))}
-        ${metricCard("บันทึกรายจ่าย", summary.settled.expense, "รวมยอดซื้อผ่านบัตรและยอดชำระ", "outbound", "expense", drillAttributes("expense", "settled"))}
-        ${metricCard("ผลต่างยอดบันทึก", summary.net, "เฉพาะรายการเสร็จสิ้นในสมุดรายการ", "wallet", "net", "")}
+      return `<div class="summary-grid">
+        ${summaryCard("บันทึกรายรับ", summary.settled.income, "inbound", "รวมเงินกู้ที่บันทึกเป็นเงินเข้า", "income", drillAttributes("income", "settled"))}
+        ${summaryCard("บันทึกรายจ่าย", summary.settled.expense, "outbound", "รวมยอดซื้อผ่านบัตรและยอดชำระ", "expense", drillAttributes("expense", "settled"))}
+        ${summaryCard("ผลต่างยอดบันทึก", summary.net, "wallet", "เฉพาะรายการเสร็จสิ้นในสมุดรายการ", "remaining")}
       </div>
       <div class="panel pending-strip"><strong>${icon("clock")} รอดำเนินการ</strong>
         <button type="button" class="button ghost" ${drillAttributes("income", "pending")}>รายรับ <span class="amount">${money(summary.pending.income)}</span></button>
@@ -1168,17 +1284,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const categories = data.categories.filter(category => !ledger.type || category.type === ledger.type);
       const parent = categoryOf(ledger.categoryId);
       const previous = app.querySelector(".ledger-extra");
-      const expanded = previous ? previous.open : matchMedia("(min-width:901px)").matches;
+      const expanded = previous ? previous.open : Boolean(ledger.categoryId || ledger.subcategoryId || ledgerPeriodMode() === "custom");
       return heading("รายการรับจ่าย", "ค้นหา ตรวจสอบ และจัดการรายการที่บันทึกไว้") + `
         <section class="panel filters" aria-labelledby="filter-title">
-          <div class="filter-toolbar"><div><h2 id="filter-title">ค้นหาและกรองรายการ</h2><p class="small muted">ผลลัพธ์อัปเดตทันทีเมื่อเปลี่ยนตัวกรอง</p></div>
+          <div class="filter-toolbar"><div><h2 id="filter-title">ค้นหาและกรองรายการ</h2><p class="small muted">อัปเดตผลลัพธ์อัตโนมัติ</p></div>
             ${button("ล้างตัวกรอง", "clear-ledger", "restore", 'id="ledger-reset"', "ghost")}</div>
           <form id="ledger-filters" class="ledger-filters" novalidate>
             <label class="field search">ค้นหาชื่อรายการ<input type="search" name="search" placeholder="เช่น ค่าเช่า" value="${escapeHTML(ledger.search)}"></label>
             <label class="field">ประเภท<select name="type">${option("", "ทุกประเภท", ledger.type)}${Object.entries(kinds).map(([id, name]) => option(id, name, ledger.type)).join("")}</select></label>
             <label class="field">สถานะ<select name="status">${option("", "ทุกสถานะ", ledger.status)}${Object.entries(statuses).map(([id, name]) => option(id, name, ledger.status)).join("")}</select></label>
-            <label class="field full">ช่วงเวลา<select name="rangeMode" id="ledger-range">${option("demo", "มิถุนายน 2026 · เดือนตัวอย่าง", ledgerPeriodMode())}
-              ${option("previous", "พฤษภาคม 2026 · เดือนก่อน", ledgerPeriodMode())}${option("custom", "กำหนดวันที่เอง", ledgerPeriodMode())}</select></label>
+            <label class="field period-field">ช่วงเวลา<select name="rangeMode" id="ledger-range">${option("demo", "มิ.ย. 2026 · ตัวอย่าง", ledgerPeriodMode())}
+              ${option("previous", "พ.ค. 2026 · เดือนก่อน", ledgerPeriodMode())}${option("custom", "กำหนดวันที่เอง", ledgerPeriodMode())}</select></label>
             <div class="filter-context full" id="ledger-context" aria-label="ตัวกรองที่ใช้">${ledgerFilterContext()}</div>
             <details class="ledger-extra full"${expanded ? " open" : ""}><summary class="disclosure-label">วันที่และหมวดหมู่เพิ่มเติม</summary>
               <div class="filter-grid">
@@ -1320,7 +1436,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <div class="top-actions"><span class="tag" aria-label="v0.4 — Simplification &amp; Consolidation">ต้นแบบ v0.4</span>
               <span class="desktop-add">${button("เพิ่มรายการ", "add-entry", "plus", "", "primary")}</span>
               <a class="avatar" href="#/settings" aria-label="ตั้งค่าโปรไฟล์">ด</a></div></header>
-            <main id="main-content" tabindex="-1">${screen}</main></div>
+            <main id="main-content" class="page-content page-${currentPage}" tabindex="-1">${screen}</main></div>
           <nav class="bottom-nav" aria-label="เมนูหลัก">${mobileNav()}</nav></div>`;
       }
       enhanceControls(app);
@@ -2542,7 +2658,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function categoryMoneyList(groups) {
-      return groups.size ? `<div class="fin-list">${[...groups].sort((a, b) => b[1] - a[1]).map(([id, value]) =>
+      return groups.size ? `<div class="fin-list report-detail-list">${[...groups].sort((a, b) => b[1] - a[1]).map(([id, value]) =>
         `<div class="panel-head fin-section">${categoryLabel(categoryOf(id))}<strong class="amount">${money(value)}</strong></div>`).join("")}</div>` :
         '<p class="muted">ไม่มีรายการในช่วงนี้</p>';
     }
@@ -2969,11 +3085,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }).join("")}</div>`;
     }
 
-    function planSummaryCard(label, amount, image, copy, modifier = "") {
-      return `<section class="panel plan-summary-card ${modifier}">
-        <div class="summary-label"><span>${label}</span><span class="metric-icon">${icon(image)}</span></div>
-        <strong class="amount">${money(amount)}</strong><p class="small muted">${copy}</p></section>`;
+    function summaryCard(label, amount, image, copy, modifier = "", attrs = "") {
+      const content = `<div class="summary-label"><span>${label}</span><span class="metric-icon">${icon(image)}</span></div>
+        <strong class="amount">${money(amount)}</strong><p class="small muted">${copy}</p>`;
+      return attrs ? `<button type="button" class="panel plan-summary-card summary-card ${modifier}" ${attrs}>${content}</button>` :
+        `<section class="panel plan-summary-card summary-card ${modifier}">${content}</section>`;
     }
+    const planSummaryCard = summaryCard;
 
     function planBreakdown(outstanding) {
       const groups = new Map();
@@ -3034,8 +3152,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         ["cards","ใบแจ้งยอดบัตร","debt",data.finance.cards.length]
       ];
       return `<div class="planning-screen">
-        <div class="plan-heading"><div><h1 id="page-title" tabindex="-1">แผนการเงิน</h1><p class="muted small">จัดการกำหนดชำระและวางแผนค่าใช้จ่ายล่วงหน้า</p></div>
-          <div class="inline">${button("ลองผ่อนเพิ่ม","try-installment","spark")}${button("เพิ่มแผนจ่าย","edit-plan","plus","","primary")}</div></div>
+        ${heading("แผนการเงิน", "จัดการกำหนดชำระและวางแผนค่าใช้จ่ายล่วงหน้า", `<div class="inline">${button("ลองผ่อนเพิ่ม","try-installment","spark")}${button("เพิ่มแผนจ่าย","edit-plan","plus","","primary")}</div>`)}
         <div class="plan-tabs" role="group" aria-label="มุมมองแผนการเงิน">${tabs.map(([id,label,image,count]) =>
           `<button type="button" data-action="plan-tab" data-tab="${id}" aria-pressed="${plannerUi.tab === id}">${icon(image)}<span class="tab-label">${label}</span><span class="plan-tab-count" aria-label="${count} รายการ">${count}</span></button>`).join("")}</div>
         ${plannerUi.tab === "all" ? allPlansView(events) : plannerUi.tab === "cards" ? statementDetails(events) : planDueView(month,due)}
@@ -3099,12 +3216,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const next = due.filter(event => event.cashRemaining);
       const {settled} = summarize(onlyEntries(period));
       const actual = onlyEntries(period).slice(0, 5);
-      return heading("ภาพรวมการเงิน", `ข้อมูลสมมติ · ${formatDate(demoToday)}`) +
+      return heading("ภาพรวมการเงิน", `ข้อมูลสมมติ · ${formatDate(demoToday)}`, `<div class="inline">${button("บันทึกรายรับ", "add-entry", "inbound", 'data-type="income"')}
+        ${button("บันทึกรายจ่าย", "add-entry", "outbound", 'data-type="expense"', "primary")}</div>`) +
         plannerHero(current) +
-        `<div class="quick-actions">${button("บันทึกรายรับ", "add-entry", "inbound", 'data-type="income"')}
-          ${button("บันทึกรายจ่าย", "add-entry", "outbound", 'data-type="expense"')}</div>
-        <div class="fin-stats">${stat("รายรับจริง", money(current.actualIncome))}${stat("เงินออกจริง", money(current.actualOut))}
-          ${stat("ยอดตามกำหนดเดือนนี้", money(sumMoney(due.map(event => event.amount))))}</div>
+        `<div class="summary-grid">
+          ${summaryCard("รายรับจริง",current.actualIncome,"inbound","เงินรับจริงเดือนตัวอย่าง","income")}
+          ${summaryCard("เงินออกจริง",current.actualOut,"outbound","เงินจ่ายจริงเดือนตัวอย่าง","expense")}
+          ${summaryCard("ยอดตามกำหนดเดือนนี้",sumMoney(due.map(event => event.amount)),"calendar",due.length + " รายการตามกำหนด","remaining")}
+        </div>
         <div class="fin-grid">
           ${panels("ถึงกำหนดใกล้ที่สุด", rowList(next.filter(event => !event.late).slice(0, 3), "ไม่มีรายการที่จะถึงกำหนด") +
             (next.some(event => event.late) ? `<p class="small expense">เกินกำหนด ${next.filter(event => event.late).length} รายการ</p>` : ""), "", plannerLink("planning", "กำหนดจ่าย"))}
@@ -3114,6 +3233,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <p class="small muted">รับ ${money(settled.income)} · จ่าย ${money(settled.expense)} ตามยอดบันทึก</p>${entryTable(actual)}`);
     }
 
+    function settingsSection(id, title, copy, image, content) {
+      const key = "settings-" + id;
+      const open = app.querySelector("#" + key)?.open;
+      return `<details class="panel fin-panel details-panel settings-section" id="${key}"${open ? " open" : ""}>
+        <summary><span class="metric-icon">${icon(image)}</span><span><strong>${title}</strong><span class="small muted">${copy}</span></span>${icon("down")}</summary>${content}</details>`;
+    }
+
     function consolidatedSettings() {
       const methods = paymentMethods().map(method => {
         const isCard = data.finance.cards.includes(method);
@@ -3121,11 +3247,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           ${escapeHTML(method.provider || "")}${isCard ? ` · ตัดรอบวันที่ ${method.cycle} · ครบกำหนดวันที่ ${method.day}` : ""}</p></div>
           ${iconButton("แก้ไข " + method.name, "edit-method", "edit", `data-id="${method.id}"`)}</div>`;
       }).join("");
-      return heading("ตั้งค่า", "", '<a class="button mobile-report" href="#/reports">รายงาน</a>') +
-        disclosure("หมวดหมู่", categoriesScreen()) +
-        disclosure("วิธีชำระและบัตร", `<div class="fin-list">${methods}</div><div class="fin-section">${button("เพิ่มวิธีชำระ", "edit-method", "plus")}</div>`) +
-        disclosure("รายได้และงบประมาณ", assumptionsScreen()) +
-        settingsScreen();
+      return heading("ตั้งค่า", "จัดการหมวดหมู่ วิธีชำระ และข้อมูลต้นแบบ", '<a class="button mobile-report" href="#/reports">' + icon("report") + ' รายงาน</a>') +
+        `<div class="settings-layout"><div class="settings-stack" aria-label="ตั้งค่าการเงิน">
+          ${settingsSection("categories","หมวดหมู่","จัดการหมวดรายรับ รายจ่าย และหมวดหมู่ย่อย","folder",categoriesScreen())}
+          ${settingsSection("methods","วิธีชำระและบัตร","เงินสด โอน บัตร และรอบชำระ","debt",`<div class="fin-list">${methods}</div><div class="fin-section">${button("เพิ่มวิธีชำระ", "edit-method", "plus")}</div>`)}
+          ${settingsSection("assumptions","รายได้และงบประมาณ","กำหนดรายได้ เป้าหมาย และค่าใช้จ่ายรายเดือน","wallet",assumptionsScreen())}
+        </div>${settingsScreen()}</div>`;
     }
 
     Object.assign(views, {dashboard: consolidatedDashboard, planning: unifiedPlanning, settings: consolidatedSettings, reports: reportFinance});
