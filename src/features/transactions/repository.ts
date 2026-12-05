@@ -1,5 +1,6 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where } from 'firebase/firestore'
 import type { QueryDocumentSnapshot } from 'firebase/firestore'
+import { measure } from '../../lib/queryMetrics'
 import { ownerDb } from '../../lib/firestore'
 import { bangkokToday } from '../../lib/dates'
 import { linked, isPlanningRelevant, transactionFields, transactionSchema, sumMinor } from './domain'
@@ -13,6 +14,7 @@ export async function loadMonth(uid:string,month:string,signal?:AbortSignal):Pro
   while(true){
     signal?.throwIfAborted()
     const page=await getDocsFromServer(query(ref,where('deletedAt','==',null),where('month','==',month),orderBy('date','desc'),...(cursor?[startAfter(cursor)]:[]),limit(200)))
+    measure('ledger',1,Math.max(1,page.size))
     signal?.throwIfAborted()
     entries.push(...page.docs.map(snapshot=>transactionSchema.parse({...snapshot.data(),id:snapshot.id})))
     if(page.size<200)return entries
@@ -36,21 +38,27 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
   }
   for(const [key,cycle] of candidates){
     const statement=await getDocFromServer(doc(db,root+'/statements/'+key))
+    measure('card checks',1,1)
     if(!statement.exists())continue
     const guard=await getDocFromServer(doc(db,root+'/adjustments/card-guard:'+key))
+    measure('card checks',1,1)
     if(!guard.exists()||!Number.isInteger(guard.data()?.revision))throw Error('ข้อมูลรอบบัตรไม่พร้อม กรุณาตรวจใบแจ้งยอด')
     let recorded=0
     let cursor:QueryDocumentSnapshot|undefined
     while(true){
       const page=await getDocsFromServer(query(collection(db,'users',uid,'transactions'),where('cardId','==',cycle.cardId),where('billingMonth','==',cycle.billingMonth),...(cursor?[startAfter(cursor)]:[]),limit(200)))
+      measure('card checks',1,Math.max(1,page.size))
       recorded=sumMinor([recorded,...page.docs.map(s=>transactionSchema.parse({...s.data(),id:s.id})).filter(e=>!e.deletedAt&&e.id!==change.id&&e.treatment==='cardPurchase').map(e=>e.amountMinor)])
       if(page.size<200)break
       cursor=page.docs.at(-1)
     }
     confirmed.set(key,{revision:Number(guard.data()?.revision),recorded})
   }
-  return runTransaction(db,async tx=>{
+  let committedWrites=0
+  const result=await runTransaction(db,async tx=>{
+    committedWrites=0
     const snapshot=await tx.get(ref)
+    measure('ledger save',1,1)
     const previous=snapshot.exists()?transactionSchema.parse({...snapshot.data(),id:snapshot.id}):undefined
     if(change.original){
       if(!previous||previous.deletedAt||previous.revision!==change.original.revision)throw new Error('รายการถูกเปลี่ยนจากอีกหน้าต่าง กรุณาโหลดใหม่')
@@ -69,6 +77,7 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
       const statement=await tx.get(doc(db,root+'/statements/'+key))
       const guard=doc(db,root+'/adjustments/card-guard:'+key)
       const snapshot=await tx.get(guard)
+      measure('ledger save',2,2)
       const check=confirmed.get(key)
       if(statement.exists()){
         if(!check||snapshot.data()?.revision!==check.revision)throw new Error('รอบบัตรเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่')
@@ -90,6 +99,9 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
       if(old.exists())tx.update(guard,{revision:Number(old.data()?.revision??0)+1,updatedAt:serverTimestamp()})
       else tx.set(guard,{schemaVersion:1,occurrenceId:'card-guard:'+key,ownerId:cycle.cardId,originalDueDate:cycle.cardDue,originalAmountMinor:0,amountMinor:null,rescheduledDate:null,finalized:false,cancelled:false,revision:1,createdAt:serverTimestamp(),updatedAt:serverTimestamp()})
     }
+    committedWrites=1+guards.length
     return next
   })
+  measure('ledger save',0,0,committedWrites)
+  return result
 }

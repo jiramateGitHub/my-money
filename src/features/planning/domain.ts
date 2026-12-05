@@ -181,18 +181,43 @@ export function stateLabel(e:Occurrence,today=bangkokToday()){
 export function matchingEntries(event:Occurrence,entries:Entry[]){
   return entries.filter(e=>!e.deletedAt&&!linked(e)&&e.type===event.type&&e.treatment==='ordinary'&&e.categoryId===event.categoryId&&e.id!==event.pendingEntry?.id).sort((a,b)=>Number(normalizeTitle(b.title)===normalizeTitle(event.name))-Number(normalizeTitle(a.title)===normalizeTitle(event.name))||Math.abs(a.amountMinor-event.remaining)-Math.abs(b.amountMinor-event.remaining))
 }
+export function mergeEntries(...groups:Entry[][]):Entry[]{
+  const rows=new Map<string,Entry>()
+  for(const e of groups.flat()){const prior=rows.get(e.id);if(!prior||e.revision>=prior.revision)rows.set(e.id,e)}
+  return [...rows.values()].filter(e=>!e.deletedAt)
+}
+export function forecastSlices(events:Map<string,Occurrence>,today:string){
+  const current=today.slice(0,7)
+  return [...events.values()].filter(e=>e.cashRemaining>0).flatMap(e=>{
+    const month=e.due.slice(0,7)
+    if(e.type==='income'&&!e.pendingEntry&&month<current)return []
+    const placement=month<current?current:month
+    const planned=e.statement?.plannedPaymentMinor
+    // Intent only: the deferred amount remains a liability, never an actual rollover.
+    if(e.statement&&planned!=null){
+      const first=Math.min(e.cashRemaining,Math.max(0,planned-e.directPaid))
+      return [{event:e,month:placement,amount:first,deferred:false},{event:e,month:shiftMonth(month,1)<current?current:shiftMonth(month,1),amount:e.cashRemaining-first,deferred:true}].filter(s=>s.amount>0)
+    }
+    return [{event:e,month:placement,amount:e.cashRemaining,deferred:false}]
+  })
+}
 export function forecastPreview(events:Map<string,Occurrence>,entries:Entry[],finance:Finance,today:string,count:number,history:Finance[]=[]){
+  const all=mergeEntries(entries),slices=forecastSlices(events,today)
   return Array.from({length:count},(_,i)=>{
-    const month=shiftMonth(today.slice(0,7),i),actual=entries.filter(e=>e.month===month)
-    const assumptions=financeAt(finance,history,month)??{...finance,livingMinor:0,categoryBudgets:{}}
+    const month=shiftMonth(today.slice(0,7),i),actual=all.filter(e=>e.month===month)
+    const config=financeAt(finance,history,month)
+    const assumptions=config??{...finance,livingMinor:0,categoryBudgets:{}}
     const totals=cashTotals(actual,today)
-    const due=[...events.values()].filter(e=>e.cashRemaining>0&&(e.due.startsWith(month)||i===0&&e.due<month+'-01'&&(e.type==='expense'||e.pendingEntry)))
-    const ordinary=actual.filter(e=>!e.deletedAt&&e.status==='settled'&&e.date<=today&&e.type==='expense'&&!linked(e)&&e.treatment==='ordinary').map(e=>({categoryId:e.categoryId,amount:e.amountMinor}))
-    ordinary.push(...due.filter(e=>e.pendingEntry&&e.type==='expense').map(e=>({categoryId:e.categoryId,amount:e.cashRemaining})))
+    const due=slices.filter(s=>s.month===month)
+    const ordinary=actual.filter(e=>e.status==='settled'&&e.date<=today&&e.type==='expense'&&!linked(e)&&e.treatment==='ordinary').map(e=>({categoryId:e.categoryId,amount:e.amountMinor}))
+    ordinary.push(...due.filter(s=>s.event.pendingEntry&&s.event.type==='expense').map(s=>({categoryId:s.event.categoryId,amount:s.amount})))
     const limits=Object.entries(assumptions.categoryBudgets),assigned=sumMinor(limits.map(([,v])=>v))
-    const living=Math.max(0,assumptions.livingMinor-assigned-sumMinor(ordinary.filter(e=>!Object.hasOwn(assumptions.categoryBudgets,e.categoryId)).map(e=>e.amount)))+sumMinor(limits.map(([id,v])=>Math.max(0,v-sumMinor(ordinary.filter(e=>e.categoryId===id).map(e=>e.amount)))))
-    const income=totals.actualEarned+sumMinor(due.filter(e=>e.type==='income').map(e=>e.cashRemaining))
-    const out=totals.cashOut+sumMinor(due.filter(e=>e.type==='expense').map(e=>e.cashRemaining))+living
-    return {month,income,out,remaining:income-out,assumptionsKnown:Boolean(financeAt(finance,history,month))}
+    const budgets=limits.map(([id,limit])=>{const used=sumMinor(ordinary.filter(e=>e.categoryId===id).map(e=>e.amount));return {id,limit,used,remaining:Math.max(0,limit-used)}})
+    const otherLimit=assumptions.livingMinor-assigned,otherUsed=sumMinor(ordinary.filter(e=>!Object.hasOwn(assumptions.categoryBudgets,e.categoryId)).map(e=>e.amount))
+    const living=sumMinor([Math.max(0,otherLimit-otherUsed),...budgets.map(b=>b.remaining)])
+    const expectedIncome=sumMinor(due.filter(s=>s.event.type==='income').map(s=>s.amount))
+    const scheduledOut=sumMinor(due.filter(s=>s.event.type==='expense').map(s=>s.amount))
+    const income=sumMinor([totals.actualEarned,expectedIncome]),out=sumMinor([totals.cashOut,scheduledOut,living])
+    return {month,income,out,remaining:income-out,assumptionsKnown:!!config,target:config?.targetMinor??null,actualIncome:totals.actualEarned,actualOut:totals.cashOut,financing:totals.cashIn-totals.actualEarned,expectedIncome,scheduledOut,living,budgetLimit:assumptions.livingMinor,budgetUsed:sumMinor(ordinary.map(e=>e.amount)),budgets,otherBudget:{limit:otherLimit,used:otherUsed,remaining:Math.max(0,otherLimit-otherUsed)},due}
   })
 }

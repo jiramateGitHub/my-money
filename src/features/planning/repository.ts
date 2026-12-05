@@ -1,5 +1,6 @@
 import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where, documentId } from 'firebase/firestore'
 import type { QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
+import { measure } from '../../lib/queryMetrics'
 import { ownerDb } from '../../lib/firestore'
 import { bangkokToday } from '../../lib/dates'
 import { transactionSchema, transactionFields, sumMinor } from '../transactions/domain'
@@ -17,6 +18,7 @@ async function readAll(uid:string,path:string,constraints:QueryConstraint[]=[],s
   while(true){
     signal?.throwIfAborted()
     const page=await getDocsFromServer(query(ref,...constraints,orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(200)))
+    measure('planning '+path,1,Math.max(1,page.size))
     signal?.throwIfAborted()
     result.push(...page.docs)
     if(page.size<200)return result
@@ -177,6 +179,7 @@ export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,c
     const snapshots=await Promise.all(result.writes.map(w=>tx.get(doc(db,root+'/'+w.path))))
     // Assumptions/master choices used by this mutation must still be current.
     const configs=await Promise.all([tx.get(doc(db,root+'/configs/finance')),tx.get(doc(db,root+'/masters/categories')),tx.get(doc(db,root+'/masters/paymentMethods'))])
+    measure('planning save',result.writes.length+3,result.writes.length+3)
     if(configs.some((s,i)=>s.data()?.revision!==[ws.finance.revision,ws.categories.revision,ws.methods.revision][i]))throw conflict()
     for(const [i,w] of result.writes.entries()){
       const s=snapshots[i]
@@ -194,5 +197,6 @@ export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,c
       else tx.set(ref,value)
     }
   })
+  measure('planning save',0,0,result.writes.filter(w=>w.next).length,result.writes.filter(w=>!w.next).length)
   return {data:result.data,entries:result.entries}
 }

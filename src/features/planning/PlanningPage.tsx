@@ -12,7 +12,7 @@ import type { Workspace,PaymentMethod } from '../settings/schema'
 import type { Entry } from '../transactions/domain'
 import { sumMinor,linked } from '../transactions/domain'
 import { loadMonth,transactionsKey } from '../transactions/repository'
-import { buildOccurrences,dueFor,stateLabel,matchingEntries,forecastPreview,statementTotal,planStatus } from './domain'
+import { buildOccurrences,dueFor,stateLabel,matchingEntries,forecastPreview,statementTotal,planStatus,mergeEntries } from './domain'
 import type { Occurrence,Plan,Statement,PlanningData } from './domain'
 import { commitPlanning,loadPlanning,planningKey } from './repository'
 import type { PlanningCommand } from './repository'
@@ -36,7 +36,7 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
  const [notice,setNotice]=useState('')
  const [linkDismissed,setLinkDismissed]=useState(false)
  const today=bangkokToday()
- const result=useQuery({queryKey:planningKey(uid),queryFn:({signal})=>loadPlanning(uid,signal),refetchOnMount:true})
+ const result=useQuery({queryKey:planningKey(uid),queryFn:({signal})=>loadPlanning(uid,signal)})
  const data=result.data
  const calculated=useMemo(()=>{
   try{return {events:data?buildOccurrences(data,workspace,today):new Map<string,Occurrence>(),error:null}}
@@ -96,7 +96,7 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
  if(simulation?.kind==='installment'&&currentEntries.data){
   const last=simulation.terms.rows.at(-1)!.dueDate
   const count=Math.min(97,Math.max(1,(Number(last.slice(0,4))-Number(today.slice(0,4)))*12+Number(last.slice(5,7))-Number(today.slice(5,7))+1))
-  const input=[...new Map([...data.entries,...currentEntries.data].map(e=>[e.id,e])).values()]
+  const input=mergeEntries(data.entries,currentEntries.data)
   const through=shiftMonth(currentMonth(),count-1)
   const before=forecastPreview(buildOccurrences(data,workspace,today,through),input,workspace.finance,today,count,data.financeHistory)
   const after=forecastPreview(buildOccurrences({...data,plans:[...data.plans,simulation]},workspace,today,through),input,workspace.finance,today,count,data.financeHistory)

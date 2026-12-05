@@ -356,3 +356,51 @@ strong { font-weight:650; }
  .page-content:has(.planning-tabs) .plan-event-actions { margin-top:5px; }
  .page-content:has(.planning-tabs) .cash-card .small { margin-top:0; }
 }
+/* Phase 4 — shared financial overview */
+.overview-refresh { display:flex;justify-content:flex-end;align-items:center;gap:8px; }
+.forecast-hero { display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px;background:linear-gradient(135deg,#4b47c7,#30265f);color:#fff;padding:24px;border-radius:var(--radius);align-items:center; }
+.hero-kicker { color:#ddd8ff;font-size:.82rem;margin-bottom:6px; }
+.forecast-hero h2 { font-size:1rem; }
+.forecast-value { display:block;font-size:clamp(1.7rem,4vw,2.8rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:4px 0; }
+.forecast-hero p { font-size:.82rem; }
+.hero-facts { display:grid;gap:10px; }
+.hero-facts>div { display:grid;gap:4px;background:#ffffff15;padding:12px;border-radius:12px;min-width:0;overflow-wrap:anywhere; }
+.hero-facts span { font-size:.8rem;color:#e8e2ff; }
+.hero-facts strong { font-size:1.15rem;font-variant-numeric:tabular-nums; }
+.overview-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--page-gap);align-items:start; }
+.overview-row { display:flex;align-items:center;gap:9px;padding:11px 0;border-bottom:1px solid var(--line);font-size:.88rem; }
+.overview-row:last-child { border-bottom:0; }
+.overview-row>svg { color:var(--primary);flex:none; }
+.overview-row>div { flex:1;min-width:0;overflow-wrap:anywhere; }
+.overview-row>strong { text-align:right;max-width:42%;overflow-wrap:anywhere; }
+.budget-head { display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap; }
+.budget-progress,.budget-detail progress,.category-breakdown progress { width:100%;height:8px;accent-color:var(--primary); }
+.budget-detail,.category-breakdown { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;margin-top:12px;font-size:.84rem; }
+.budget-detail progress,.category-breakdown progress { grid-column:1/-1; }
+.budget-detail strong,.category-breakdown strong { overflow-wrap:anywhere;text-align:right; }
+.forecast-chart { display:grid;grid-auto-flow:column;grid-auto-columns:minmax(35px,1fr);overflow:auto;gap:3px;margin:12px 0; }
+.forecast-bar { min-width:0;display:grid;gap:3px;padding:5px 2px;text-align:center;border-radius:8px; }
+.forecast-bar.active { background:var(--soft); }
+.bar-track { height:120px;position:relative;display:block; }
+.bar-track:after { content:'';height:1px;background:#a6a1c7;position:absolute;left:0;right:0;top:50%; }
+.bar-track>span { position:absolute;left:20%;right:20%;border-radius:4px; }
+.forecast-months { display:flex;overflow:auto;gap:7px;padding:4px 0 8px; }
+.forecast-months .button { flex:none;display:grid;text-align:left;gap:2px;font-size:.78rem; }
+.forecast-detail { border-top:1px solid var(--line);padding-top:12px; }
+.report-pending { display:flex;flex-wrap:wrap;gap:10px 22px;font-size:.85rem;color:var(--muted); }
+.report-pending strong { color:var(--text); }
+.report-total { display:block;font-size:1.45rem;font-variant-numeric:tabular-nums;margin-bottom:14px; }
+.category-breakdown:last-of-type { margin-bottom:12px; }
+.report-detail-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0; }
+.report-detail-grid>div { display:grid;gap:5px;padding:12px;border:1px solid var(--line);border-radius:11px;overflow-wrap:anywhere; }
+.report-subtitle { margin-top:12px; }
+.report-comparison { border-top:1px solid var(--line);padding-top:12px; }
+@media(max-width:1100px) and (min-width:901px) { .overview-grid { grid-template-columns:1fr; } }
+@media(max-width:760px) { .overview-grid,.forecast-hero { grid-template-columns:minmax(0,1fr); } .forecast-hero { padding:16px;gap:12px; } .hero-facts { grid-template-columns:repeat(2,minmax(0,1fr));gap:7px; } .hero-facts>div { padding:10px; } .hero-facts strong { font-size:1rem; } .report-detail-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:380px) { .report-detail-grid { grid-template-columns:1fr; } .overview-row { gap:6px; } .report-pending { gap:6px 12px; } }
+@media(max-width:900px) { .overview-grid { grid-template-columns:minmax(0,1fr); } }
+.budget-progress,.budget-detail progress,.category-breakdown progress { appearance:none;border:0;border-radius:6px;overflow:hidden;color:var(--primary);background:#e9e7f3; }
+.budget-progress::-webkit-progress-bar,.budget-detail progress::-webkit-progress-bar,.category-breakdown progress::-webkit-progress-bar { background:#e9e7f3;border-radius:6px; }
+.budget-progress::-webkit-progress-value,.budget-detail progress::-webkit-progress-value,.category-breakdown progress::-webkit-progress-value { background:currentColor;border-radius:6px; }
+.budget-progress::-moz-progress-bar,.budget-detail progress::-moz-progress-bar,.category-breakdown progress::-moz-progress-bar { background:currentColor;border-radius:6px; }
+@media(max-width:600px) { .forecast-hero { padding:15px; } .overview-refresh { gap:6px; } .overview-refresh .button { min-height:40px; } }

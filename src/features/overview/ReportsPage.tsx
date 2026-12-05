@@ -1,0 +1,55 @@
+import { useState,useMemo } from 'react'
+import { Download,ChevronLeft,ChevronRight } from 'lucide-react'
+import { currentMonth,bangkokToday,dateAt,dateLabel,monthLabel,shiftMonth } from '../../lib/dates'
+import { money } from '../../lib/money'
+import { dataError } from '../../lib/errors'
+import { DatePicker } from '../../components/DatePicker'
+import { cashTotals,csvText,monthsInRange,sortEntries } from '../transactions/domain'
+import { buildOccurrences } from '../planning/domain'
+import type { Workspace } from '../settings/schema'
+import { useFinancialData } from './useFinancialData'
+import { reportModel } from './report'
+import { CashSummary,LoadState,RefreshAction,MetricsPanel } from './OverviewUI'
+const rangeOf=(month:string)=>({start:month+'-01',end:dateAt(month,31)})
+export default function ReportsPage({uid,workspace}:{uid:string;workspace:Workspace}){
+ const current=currentMonth(),today=bangkokToday()
+ const [period,setPeriod]=useState(()=>rangeOf(current))
+ const [draft,setDraft]=useState(period)
+ const [custom,setCustom]=useState(false)
+ const [issue,setIssue]=useState('')
+ const months=useMemo(()=>monthsInRange(period.start,period.end),[period])
+ const data=useFinancialData(uid,months)
+ const computed=useMemo(()=>{
+  try{
+   if(!data.complete||!data.planning)return {model:null,error:null}
+   const events=buildOccurrences(data.planning,workspace,today,[months.at(-1)!,shiftMonth(currentMonth(),12)].sort().at(-1))
+   return {model:reportModel(data.entries,data.planning,events,period.start,period.end,today),error:null}
+  }catch(error){return {model:null,error}}
+ },[data.complete,data.planning,data.entries,workspace,today,months,period])
+ const model=computed.model
+ function choose(month:string){const range=rangeOf(month);setPeriod(range);setDraft(range);setCustom(false);setIssue('')}
+ function apply(){try{if(monthsInRange(draft.start,draft.end).length>12)throw Error('เลือกช่วงไม่เกิน 12 เดือนต่อครั้ง');setPeriod({...draft});setIssue('')}catch(e){setIssue(dataError(e))}}
+ const filtered=data.entries.filter(e=>!e.deletedAt&&e.date>=period.start&&e.date<=period.end)
+ const monthly=months.map(month=>({month,...cashTotals(filtered.filter(e=>e.month===month),today)}))
+ function download(){const url=URL.createObjectURL(new Blob([csvText(sortEntries(filtered),workspace)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='my-money-report-'+period.start+'_'+period.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ const cat=(id:string)=>workspace.categories.items.find(c=>c.id===id)
+ const groups=(values:Map<string,number>)=>[...values.entries()].sort((a,b)=>b[1]-a[1]).map(([id,amount])=>({id,amount,name:cat(id)?.name??id,icon:cat(id)?.icon??'📦',color:cat(id)?.color??'#6366f1'}))
+ const last=monthly.at(-1),prior=monthly.at(-2)
+ return <>
+ <header className="page-heading"><div><h1>รายงานการเงิน</h1><p>กระแสเงินสด ค่าใช้จ่าย และยอดชำระตามแผน</p></div><button className="button" disabled={!model||!filtered.length||data.fetching} onClick={download}><Download size={17}/>CSV</button></header>
+ <section className="panel ledger-filter-panel"><div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>choose(shiftMonth(period.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={period.start.slice(0,7)} onChange={choose}/><button className="icon-button" aria-label="เดือนถัดไป" onClick={()=>choose(shiftMonth(period.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><div className="period-presets"><button className="button compact" onClick={()=>choose(current)}>เดือนนี้</button><button className="button compact" onClick={()=>choose(shiftMonth(current,-1))}>เดือนก่อน</button><button className={'button compact '+(custom?'primary':'')} onClick={()=>setCustom(true)}>กำหนดช่วง</button></div></div>
+ {custom&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={draft.start} onChange={start=>setDraft(old=>({...old,start}))}/><DatePicker label="ถึง" value={draft.end} onChange={end=>setDraft(old=>({...old,end}))}/><button className="button primary" onClick={apply}>ใช้ช่วงนี้</button>{issue&&<p className="error-text" role="alert">{issue}</p>}</div>}
+ <div className="filter-footer"><p className="small muted">{dateLabel(period.start)} – {dateLabel(period.end)}</p><button className="button ghost compact" onClick={()=>{const range={start:shiftMonth(current,-1)+'-01',end:dateAt(current,31)};setPeriod(range);setDraft(range);setCustom(true)}}>เปรียบเทียบ 2 เดือน</button></div></section>
+ <RefreshAction updatedAt={data.updatedAt} fetching={data.fetching} refresh={data.refresh}/>
+ {!model?<LoadState error={computed.error??data.error} loaded={data.loaded} total={months.length} refresh={data.refresh} fetching={data.fetching}/>:<>
+ <CashSummary earned={model.actualEarned} out={model.cashOut} net={model.net}/>
+ <section className="panel report-pending"><span>รอรับ <strong>{money(model.pendingIncome)}</strong></span><span>รอจ่าย <strong>{money(model.pendingExpense)}</strong></span><span>ซื้อผ่านบัตร <strong>{money(model.cardPurchases)}</strong></span></section>
+ <div className="overview-grid"><section className="panel"><div className="panel-head"><div><h2>ค่าใช้จ่ายตามหมวดหมู่</h2><p className="small muted">รวมส่วนที่จำแนกได้ ไม่รวมเงินต้นและยอดที่ไม่ทราบ</p></div></div><strong className="report-total">{money(model.consumption)}</strong>{groups(model.categories).map(g=><div className="category-breakdown" key={g.id}><span>{g.icon} {g.name}</span><strong>{money(g.amount)}</strong><progress style={{color:g.color}} max={model.consumption||1} value={g.amount}/></div>)}{!model.categories.size&&<p className="small muted">ยังไม่มีค่าใช้จ่ายที่จำแนกได้</p>}<p className="small muted">ซื้อบัตรนับเมื่อซื้อ ไม่คิดซ้ำเมื่อจ่ายใบแจ้งยอด</p></section>
+ <section className="panel"><h2>กระแสเงินสดรายเดือน</h2><div className="schedule-scroll" tabIndex={0} role="region" aria-label="กระแสเงินสดรายเดือน"><table><thead><tr><th>เดือน</th><th>เงินเข้า</th><th>เงินออก</th><th>สุทธิ</th></tr></thead><tbody>{monthly.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td>{money(m.cashIn)}</td><td>{money(m.cashOut)}</td><td className={m.cashIn<m.cashOut?'expense-text':'income-text'}>{money(m.cashIn-m.cashOut)}</td></tr>)}</tbody></table></div>
+ {last&&prior&&<div className="report-comparison"><h3>เทียบ {monthLabel(last.month)} กับ {monthLabel(prior.month)}</h3><p className="small muted">ตามช่วงวันที่ที่เลือก (เดือนที่ไม่เต็มเดือนอาจเทียบกันไม่ได้)</p><dl className="summary-list">{[['รายรับจริง',last.actualEarned-prior.actualEarned],['เงินออกจริง',last.cashOut-prior.cashOut],['เงินสดสุทธิ',last.cashIn-last.cashOut-prior.cashIn+prior.cashOut]].map(([label,v])=><div key={label}><dt>{label}</dt><dd>{Number(v)>0?'+':''}{money(Number(v))}</dd></div>)}</dl></div>}</section></div>
+ <details className="panel"><summary className="plan-summary-trigger">รายละเอียดกระแสเงินสด หนี้ และบัตร</summary><div className="report-detail-grid">{[['เงินกู้ที่ได้รับ',model.financing],['เงินสดชำระหนี้ / บัตร',model.debtCash],['เงินต้นที่แยกได้',model.parts.principal],['ดอกเบี้ยที่แยกได้',model.parts.interest],['ค่าธรรมเนียมที่แยกได้',model.parts.fees],['ดอกเบี้ย/ค่าธรรมเนียมรวมที่ยังแยกไม่ได้',model.parts.combined],['ยอดชำระที่จำแนกไม่ได้',model.parts.unknown],['ยอดซื้ออื่นที่รับรู้จากใบแจ้งยอด',model.unrecordedPurchases]].map(([label,v])=><div key={label}><span className="small muted">{label}</span><strong>{money(Number(v))}</strong></div>)}</div><p className="small muted">จัดสรรจากประวัติชำระสะสมตามวันที่และ ID ยอดยกมาไม่ใช่เงินออกจริง ส่วนที่ไม่ทราบไม่นับเป็นดอกเบี้ยโดยอัตโนมัติ</p><h3 className="report-subtitle">ภาระคงเหลือ ณ วันนี้ (ทุกช่วงเดือน)</h3><dl className="summary-list">{[['งวดผ่อน / เงินดาวน์ที่จ่ายแยก',model.obligations.installments],['ใบแจ้งยอดที่ยืนยันแล้ว',model.obligations.statements],['ยอดซื้อรอใบแจ้งยอด',model.obligations.estimates]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{money(Number(value))}</dd></div>)}</dl><p className="small muted">ไม่รวมงวดที่ถูกรวมในใบแจ้งยอดซ้ำ และไม่รวมรายจ่ายประจำทั่วไป</p><h3 className="report-subtitle">รายจ่ายประจำที่จ่ายจริง</h3><dl className="summary-list">{groups(model.recurring).map(g=><div key={g.id}><dt>{g.name}</dt><dd>{money(g.amount)}</dd></div>)}</dl>{!model.recurring.size&&<p className="small muted">ไม่มีรายการ</p>}</details>
+ <details className="panel"><summary className="plan-summary-trigger">ยอดตามแผนเทียบยอดชำระ ({model.schedule.length})</summary><p className="small muted">เลือกตามวันครบกำหนดเดิม ยอดชำระเป็นยอดสะสมถึงวันนี้ อาจอยู่คนละเดือน · ไม่รวมงวดที่รวมในใบแจ้งยอด</p><div className="schedule-scroll" tabIndex={0} role="region" aria-label="ยอดตามแผนและยอดชำระ"><table><thead><tr><th>รายการ / กำหนด</th><th>แผนเดิม</th><th>ยอดปัจจุบัน</th><th>ชำระสะสม</th><th>ยกยอด</th><th>คงเหลือ</th></tr></thead><tbody>{model.schedule.map(e=><tr key={e.id}><td>{e.name}<p className="small muted">{dateLabel(e.date)}</p></td><td>{money(e.originalAmount)}</td><td>{money(e.amount)}</td><td>{money(e.paid)}</td><td>{money(e.rolled)}</td><td>{money(e.remaining)}</td></tr>)}</tbody></table></div></details>
+ </>}
+ {import.meta.env.DEV&&<MetricsPanel/>}
+ </>
+}
