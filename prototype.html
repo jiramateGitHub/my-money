@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
-  <title>My Money · v0.4 — Simplification &amp; Consolidation</title>
+  <title>My Money · v0.5 — Simplify Financial Logic</title>
 <!-- Embedded Noto Sans Thai. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
@@ -1212,11 +1212,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     function metrics(summary) {
       return `<div class="summary-grid">
-        ${summaryCard("บันทึกรายรับ", summary.settled.income, "inbound", "รวมเงินกู้ที่บันทึกเป็นเงินเข้า", "income", drillAttributes("income", "settled"))}
-        ${summaryCard("บันทึกรายจ่าย", summary.settled.expense, "outbound", "รวมยอดซื้อผ่านบัตรและยอดชำระ", "expense", drillAttributes("expense", "settled"))}
-        ${summaryCard("ผลต่างยอดบันทึก", summary.net, "wallet", "เฉพาะรายการเสร็จสิ้นในสมุดรายการ", "remaining")}
+        ${summaryCard("รายรับจริง", summary.actualEarned, "inbound", "ไม่รวมเงินกู้", "income")}
+        ${summaryCard("เงินออกจริง", summary.cashOut, "outbound", "นับเงินจ่ายเมื่อชำระบัตร", "expense")}
+        ${summaryCard("เงินสดสุทธิ", summary.cashIn - summary.cashOut, "wallet", "รวมเงินกู้ที่ได้รับ หากมี", "remaining")}
       </div>
-      <div class="panel pending-strip"><strong>${icon("clock")} รอดำเนินการ</strong>
+      <div class="panel pending-strip"><strong>${icon("clock")} รอดำเนินการในสมุดบัญชี</strong>
         <button type="button" class="button ghost" ${drillAttributes("income", "pending")}>รายรับ <span class="amount">${money(summary.pending.income)}</span></button>
         <button type="button" class="button ghost" ${drillAttributes("expense", "pending")}>รายจ่าย <span class="amount">${money(summary.pending.expense)}</span></button>
       </div>`;
@@ -1235,7 +1235,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           const child = subcategoryOf(category, entry.subcategoryId);
           return `<tr role="row">
             <td role="cell" class="date muted small"><time datetime="${entry.date}">${formatDate(entry.date)}</time></td>
-            <td role="cell" class="title">${escapeHTML(entry.title)}${entry.occurrenceId || entry.treatment ? `<p class="small muted">${entry.occurrenceId ? "เชื่อมกับแผน" : entry.treatment === "cardPurchase" ? "ซื้อผ่านบัตร" : "เงินกู้ที่ได้รับ"}</p>` : ""}</td>
+            <td role="cell" class="title">${escapeHTML(entry.title)}${entry.occurrenceId || entry.treatment ? `<p class="small muted">${entry.occurrenceId ? "เชื่อมกับแผน" : entry.treatment === "cardPurchase" ? "ซื้อผ่านบัตร · " + escapeHTML(data.finance.cards.find(card=>card.id===entry.cardId)?.name || "ไม่ระบุบัตร") : "เงินกู้ที่ได้รับ"}</p>` : ""}</td>
             <td role="cell" class="category">${categoryLabel(category)}${child ? ` <span class="small muted"> / ${child.emoji ? categoryLabel(child) : escapeHTML(child.name)}</span>` : ""}
               ${category.archived || child?.archived ? archivedTag : ""}</td>
             <td role="cell" class="money amount ${entry.type}"><strong><span class="sr-only">${kinds[entry.type]} </span>${entry.type === "income" ? "+" : "−"}${money(entry.amountMinor)}</strong></td>
@@ -1258,8 +1258,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     function ledgerResults() {
       const entries = onlyEntries(ledger);
-      const result = summarize(entries);
-      return `<div class="panel-head"><div><h2 id="results-title">รายการบันทึก</h2><p class="small muted" role="status">${entries.length} รายการ · รับแล้ว ${money(result.settled.income)} · จ่ายแล้ว ${money(result.settled.expense)}</p></div></div>
+      const actual = actualCashTotals(entries);
+      return `<div class="panel-head"><div><h2 id="results-title">รายการบันทึก</h2><p class="small muted" role="status">${entries.length} รายการ · รายรับจริง ${money(actual.actualEarned)} · เงินออกจริง ${money(actual.cashOut)}</p><p class="small muted">ยอดซื้อผ่านบัตร ${money(sumMoney(entries.filter(entry=>entry.status==="settled" && entry.treatment==="cardPurchase" && entry.date<=demoToday).map(entry=>entry.amountMinor)))} แสดงในรายการ แต่ไม่นับเป็นเงินออกซ้ำ</p></div></div>
         ${entryTable(entries, true)}`;
     }
 
@@ -1325,12 +1325,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       </section>`;
     }
 
+    function actualCashTotals(entries) {
+      const actual = entries.filter(entry=>!entry.isDeleted && entry.status==="settled" && entry.date<=demoToday);
+      return {
+        cashIn:sumMoney(actual.filter(entry=>entry.type==="income").map(entry=>entry.amountMinor)),
+        actualEarned:sumMoney(actual.filter(entry=>entry.type==="income" && entry.treatment!=="loanProceeds").map(entry=>entry.amountMinor)),
+        cashOut:sumMoney(actual.filter(entry=>entry.type==="expense" && entry.treatment!=="cardPurchase").map(entry=>entry.amountMinor))
+      };
+    }
+
     function reportScreen() {
       const entries = onlyEntries(period);
-      const summary = summarize(entries);
-      return heading("รายงานการเงิน", "ยอดบันทึกตามตัวกรอง กระแสเงินสด และค่าใช้จ่ายเพื่อบริโภค", periodControl()) +
-        metrics(summary) + `<div class="report-grid">${reportGroups(summary, "income")}${reportGroups(summary, "expense")}</div>
-        <section class="panel category-panel"><div class="panel-head"><div><h2>ส่งออกรายการ</h2>
+      const summary = {...summarize(entries),...actualCashTotals(entries)};
+      return heading("รายงานการเงิน", "กระแสเงินสดจริงและค่าใช้จ่ายตามหมวดหมู่", periodControl()) +
+        metrics(summary);
+    }
+
+    function reportExport() {
+      const entries = onlyEntries(period);
+      return `<section class="panel category-panel"><div class="panel-head"><div><h2>ส่งออกรายการ</h2>
           <p class="small muted">CSV · ${entries.length} รายการ · รวมรายการรอดำเนินการ</p></div>
           ${button("ดาวน์โหลด CSV", "export", "download", entries.length ? "" : "disabled")}</div></section>`;
     }
@@ -1391,7 +1404,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     function loginScreen() {
       return `<main class="login"><div class="login-card"><section class="login-content">
-        <div class="brand">${brand}</div><span class="tag">v0.4 — Simplification &amp; Consolidation</span>
+        <div class="brand">${brand}</div><span class="tag">v0.5 — Simplify Financial Logic</span>
         <h1 id="page-title" tabindex="-1">จัดการเงินวันนี้<br>วางแผนเดือนถัดไป</h1>
         <p class="muted">บันทึกรายรับรายจ่าย วางแผนภาระ และลองคำนวณก่อนผ่อน</p>
         ${button("เข้าสู่โหมดทดลอง", "login", "arrow", "", "primary")}
@@ -1433,7 +1446,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <div><header class="topbar">
             <div class="crumb"><span class="muted">My Money</span>${icon("right")}<strong>${label}</strong></div>
             <a class="brand mobile-brand" href="#/" aria-label="My Money ภาพรวม">${brand}</a>
-            <div class="top-actions"><span class="tag" aria-label="v0.4 — Simplification &amp; Consolidation">ต้นแบบ v0.4</span>
+            <div class="top-actions"><span class="tag" aria-label="v0.5 — Simplify Financial Logic">ต้นแบบ v0.5</span>
               <span class="desktop-add">${button("เพิ่มรายการ", "add-entry", "plus", "", "primary")}</span>
               <a class="avatar" href="#/settings" aria-label="ตั้งค่าโปรไฟล์">ด</a></div></header>
             <main id="main-content" class="page-content page-${currentPage}" tabindex="-1">${screen}</main></div>
@@ -1441,7 +1454,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
       enhanceControls(app);
       if (focus) app.querySelector(focus)?.focus();
-      document.title = signedIn ? `${pages[currentPage][0]} · My Money` : "My Money · v0.4 — Simplification & Consolidation";
+      document.title = signedIn ? `${pages[currentPage][0]} · My Money` : "My Money · v0.5 — Simplify Financial Logic";
     }
 
     function route() {
@@ -1590,6 +1603,46 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
     }
 
+    // Suggest matches; never link a transaction without the user's confirmation.
+    function entryPlanCandidates(draft, original, events = buildOccurrences()) {
+      if (draft.treatment || !validDate(draft.date) || !draft.amountMinor || !draft.categoryId) return [];
+      const title = draft.title.trim().toLocaleLowerCase("th");
+      return ordered([...events.values()].filter(event => {
+        if (event.pendingEntry || event.provisional || event.cancelled || event.coveredBy || event.historical ||
+          (event.kind === "income") !== (draft.type === "income") || event.categoryId !== draft.categoryId) return false;
+        const available = event.amount - sumMoney(event.linked.filter(entry => entry !== original).map(entry => entry.amountMinor));
+        if (available <= 0 || (!inMonth(event.date,monthOf(draft.date)) && !(event.late && monthOf(draft.date)===demoMonth))) return false;
+        if (draft.amountMinor > available && !(event.estimated && ["bill","other"].includes(event.kind))) return false;
+        return event.name.toLocaleLowerCase("th") === title || available === draft.amountMinor ||
+          (event.estimated && title && event.name.toLocaleLowerCase("th").includes(title));
+      })).slice(0,8);
+    }
+
+    function cardPurchaseDue(card,date) {
+      const month = monthOf(date);
+      const cycleMonth = date <= dateAt(month,card.cycle) ? month : advanceMonth(month,1);
+      return dateAt(card.day > card.cycle ? cycleMonth : advanceMonth(cycleMonth,1),card.day);
+    }
+
+    function cardPurchaseGroups(exclude = null) {
+      const groups = new Map();
+      for (const entry of cashActuals()) {
+        if (entry === exclude || entry.treatment !== "cardPurchase") continue;
+        const card = data.finance.cards.find(item => item.id === entry.cardId);
+        if (!card) continue;
+        const due = entry.cardDue || cardPurchaseDue(card,entry.date);
+        const key = card.id + ":" + monthOf(due);
+        const group = groups.get(key) || {card,due,amount:0};
+        group.amount = addMinor(group.amount,entry.amountMinor);
+        groups.set(key,group);
+      }
+      return groups;
+    }
+
+    function recordedCardPurchases(cardId,due,exclude = null) {
+      return cardPurchaseGroups(exclude).get(cardId + ":" + monthOf(due))?.amount || 0;
+    }
+
     function openEntry(original, opener, initialType = "expense") {
       const today = demoToday;
       const linked = original?.occurrenceId;
@@ -1605,12 +1658,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <label class="field">จำนวนเงิน (บาท)<input name="amount" inputmode="decimal" placeholder="0.00" maxlength="17" required value="${original ? (original.amountMinor / 100).toFixed(2) : ""}"></label>
         <label class="field full">ชื่อรายการ<input name="title" required maxlength="120" placeholder="เช่น ค่าอาหารกลางวัน" value="${escapeHTML(draft.title)}"></label>
         <label class="field full">หมวดหมู่<select name="categoryId" required></select></label>
-        <details class="full"${original?.subcategoryId || original?.note || original?.treatment || original?.status === "pending" ? " open" : ""}><summary class="disclosure-label">รายละเอียดเพิ่มเติม</summary><div class="form-grid">
-        <label class="field">หมวดหมู่ย่อย (ไม่บังคับ)<select name="subcategoryId"></select></label>
-        <label class="field full">สถานะ<select name="status">${Object.entries(statuses).map(([id, label]) => option(id, label, draft.status)).join("")}</select></label>
         ${linked ? '<p class="fin-tip full">เชื่อมกับแผนแล้ว การแก้ไขยอด วันที่ หรือสถานะจะปรับยอดคงเหลือของแผน</p>' :
-          '<label class="field full">การนับกระแสเงินสด<select name="treatment"></select></label>'}
-        <p id="future-warning" class="warning small full" hidden>วันที่อยู่ในอนาคต รายการนี้จะนับเป็นยอดเสร็จสิ้นตามวันที่ที่ระบุ</p>
+          '<label class="field full"><span id="treatment-label">วิธีชำระ</span><select name="treatment"></select></label><label class="field full" id="entry-card-field" hidden>บัตรเครดิต<select name="cardId"></select><span class="small muted" id="entry-card-due"></span></label><div class="full" id="entry-plan-match" hidden><label class="field">แผนที่อาจตรงกัน<select name="matchPlan"></select></label><p class="small muted">เลือกเองเพื่อไม่ให้นับยอดซ้ำ</p></div><p class="fin-tip full" id="entry-card-plan-warning" hidden></p>'}
+        <label class="field full">สถานะ<select name="status">${Object.entries(statuses).map(([id,label]) => option(id,label,draft.status)).join("")}</select></label>
+        <label class="checkline full" id="entry-finalize" hidden><input type="checkbox" name="finalizeMatch" checked>ใช้ยอดชำระจริงเป็นยอดบิลรอบนี้</label>
+        <p id="future-warning" class="warning small full" hidden></p>
+        <details class="full"${original?.subcategoryId || original?.note ? " open" : ""}><summary class="disclosure-label">รายละเอียดเพิ่มเติม</summary><div class="form-grid">
+        <label class="field">หมวดหมู่ย่อย (ไม่บังคับ)<select name="subcategoryId"></select></label>
         <label class="field full">หมายเหตุ (ไม่บังคับ)<textarea name="note" rows="2" maxlength="1000">${escapeHTML(draft.note)}</textarea></label></div></details>
         </div>`, "บันทึกรายการ", form => {
           const fields = form.elements;
@@ -1632,37 +1686,93 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             return showIssue(form, "กรุณาเลือกหมวดหมู่ย่อยที่ใช้งานได้", fields.subcategoryId);
           }
           const status = fields.status.value;
-          if (linked && status === "settled") {
-            const event = buildOccurrences().get(linked);
-            const otherPayments = sumMoney(linkedEntries(linked).filter(entry => entry !== original).map(entry => entry.amountMinor));
-            if (!event || amountMinor + otherPayments > event.amount) return showIssue(form, "ยอดจริงรวมต้องไม่เกินยอดตามแผน อัปเดตยอดบิลก่อนหากจำเป็น", fields.amount);
-            if (date > demoToday) return showIssue(form, "วันที่จริงต้องไม่อยู่หลังวันตัวอย่าง", fields.date);
+          const treatment = linked ? original.treatment || "" : fields.treatment.value;
+          if (status === "settled" && date > demoToday) return showIssue(form,"วันที่ในอนาคตให้ใช้สถานะรอดำเนินการ",fields.status);
+          if (status === "pending" && treatment) return showIssue(form,"รายการรอดำเนินการเลือกวิธีชำระจริงเมื่อยืนยัน",fields.treatment || fields.status);
+          let cardId = "", cardDue = "";
+          if (treatment === "cardPurchase") {
+            const card = data.finance.cards.find(item=>item.id===fields.cardId.value);
+            if (!card) return showIssue(form,"กรุณาเลือกบัตรเครดิต",fields.cardId);
+            cardId = card.id;
+            cardDue = original?.cardId === cardId && original.date === date && original.cardDue ? original.cardDue : cardPurchaseDue(card,date);
+            const matches = entryPlanCandidates({type:draft.type,title,date,amountMinor,categoryId,treatment:""},original);
+            if (matches.some(event=>event.cardId===cardId && (event.name===title || event.remaining===amountMinor))) {
+              const warning = form.querySelector("#entry-card-plan-warning");
+              const key = [cardId,date,title,amountMinor,categoryId].join("|");
+              if (warning?.dataset.confirmed !== key) { if (warning) warning.dataset.confirmed = key; return showIssue(form,"พบแผนจ่ายบนบัตรนี้ หากเป็นรายการเดียวกันให้รวมแผนในใบแจ้งยอดแทน หากเป็นการซื้อเพิ่มให้กดบันทึกอีกครั้ง",fields.cardId); }
+            }
+            const statement = data.finance.statements.find(item=>item.cardId===cardId && inMonth(item.due,monthOf(cardDue)));
+            if (statement && recordedCardPurchases(cardId,cardDue,original) + amountMinor > statement.purchases)
+              return showIssue(form,"ยอดซื้อที่บันทึกเกินยอดซื้อในใบแจ้งยอดรอบนี้ กรุณาตรวจสอบใบแจ้งยอดก่อน",fields.amount);
           }
-          const changes = {date, title, amountMinor, categoryId, subcategoryId, type: draft.type, status, note: fields.note.value.trim(),
-            treatment: linked ? original.treatment : fields.treatment.value};
+          const changes = {date,title,amountMinor,categoryId,subcategoryId,type:draft.type,status,note:fields.note.value.trim(),treatment,cardId,cardDue};
+          const selected = linked || (!fields.matchPlan?.disabled && fields.matchPlan?.value) || "";
+          if (selected) {
+            const event = buildOccurrences().get(selected);
+            if (!event || (!linked && !entryPlanCandidates(changes,original).some(item=>item.id===selected))) return showIssue(form,"แผนที่เลือกไม่พร้อมใช้งาน",fields.matchPlan || fields.amount);
+            const total = amountMinor + sumMoney(event.linked.filter(entry=>entry!==original).map(entry=>entry.amountMinor));
+            const finalize = status === "settled" && event.estimated && ["bill","other"].includes(event.kind) && fields.finalizeMatch.checked;
+            if (status === "settled" && total > event.amount && !finalize)
+              return showIssue(form,"ยอดจริงรวมต้องไม่เกินยอดตามแผน หรือเลือกใช้ยอดจริงสำหรับบิลประมาณการ",fields.amount);
+            if (finalize) setAdjustment(event,{amount:total,original:event.plannedAmount,finalized:true});
+            changes.occurrenceId = selected;
+            changes.categoryId = event.categoryId;
+            changes.subcategoryId = event.subcategoryId || subcategoryId;
+            if (status === "settled") for (const pending of data.entries.filter(entry=>entry!==original && !entry.isDeleted && entry.occurrenceId===selected && entry.status==="pending")) pending.isDeleted = true;
+          }
           if (original) Object.assign(original, changes);
-          else data.entries.push({id: data.nextId++, isDeleted: false, ...changes});
+          else data.entries.push({id:data.nextId++,isDeleted:false,...changes});
           closeDialog();
           render();
-          showToast(original ? "บันทึกการแก้ไขแล้ว" : "เพิ่มรายการแล้ว");
+          showToast(selected ? "บันทึกและอัปเดตแผนแล้ว" : original ? "บันทึกการแก้ไขแล้ว" : "เพิ่มรายการแล้ว");
         }, {focus: '[name="title"]', opener});
       const form = modal.querySelector("form");
       const fields = form.elements;
       const showFutureWarning = () => {
-        const future = fields.status.value === "settled" && fields.date.value > today;
-        form.querySelector("#future-warning").hidden = !future;
-        form.querySelector("#future-warning").textContent = "วันที่อยู่หลังวันตัวอย่าง ยอดจะปรากฏในสมุดรายการและยังไม่นับเป็นเงินสด ณ วันตัวอย่าง";
+        const future = fields.date.value > today;
+        const warning = form.querySelector("#future-warning");
+        warning.hidden = !future;
+        warning.textContent = "วันที่ในอนาคตให้บันทึกเป็นรายการรอดำเนินการ ระบบจะรวมในแผนและคาดการณ์";
+        if (future) fields.status.value = "pending";
       };
       const updateTreatment = selected => {
         if (linked) return;
-        const two = draft.type === "income" ? {"": "รายรับจากการทำงานหรือรายได้อื่น", loanProceeds: "เงินกู้ที่ได้รับ · เงินเข้าเพื่อจัดหาเงินทุน"} :
-          {"": "จ่ายเงินสด / โอน / เดบิต", cardPurchase: "ซื้อผ่านบัตร · นับเงินออกเมื่อชำระใบแจ้งยอด"};
-        fields.treatment.innerHTML = Object.entries(two).map(([id, name]) => option(id, name, selected)).join("");
+        const two = draft.type === "income" ? {"": "รายรับทั่วไป", loanProceeds: "เงินกู้ที่ได้รับ"} :
+          {"": "เงินสด / โอน / เดบิต", cardPurchase: "บัตรเครดิต"};
+        form.querySelector("#treatment-label").textContent = draft.type === "income" ? "ประเภทรายรับ" : "วิธีชำระ";
+        fields.treatment.innerHTML = Object.entries(two).map(([id,name])=>option(id,name,selected)).join("");
       };
-      assignmentFields(form, draft, original);
-      if (linked) for (const name of ["categoryId", "subcategoryId"]) fields[name].disabled = true;
+      const updateMatch = () => {
+        const events = buildOccurrences();
+        if (!linked) {
+          const isCard = fields.treatment.value === "cardPurchase";
+          form.querySelector("#entry-card-field").hidden = !isCard;
+          fields.cardId.disabled = !isCard;
+          const card = data.finance.cards.find(item=>item.id===fields.cardId.value);
+          form.querySelector("#entry-card-due").textContent = isCard && card && validDate(fields.date.value) ? "คาดว่าครบกำหนด " + formatDate(cardPurchaseDue(card,fields.date.value)) : "";
+          const warning = form.querySelector("#entry-card-plan-warning");
+          warning.hidden = !isCard;
+          warning.textContent = "ถ้าเป็นบิลหรืองวดผ่อนที่มีแผนอยู่แล้ว ให้รวมแผนนั้นในใบแจ้งยอดแทนการบันทึกเป็นยอดซื้ออื่น";
+          const selected = fields.matchPlan.value;
+          const matches = entryPlanCandidates({type:draft.type,title:fields.title.value,date:fields.date.value,amountMinor:parseAmount(fields.amount.value),categoryId:fields.categoryId.value,treatment:fields.treatment.value},original,events);
+          form.querySelector("#entry-plan-match").hidden = !matches.length;
+          fields.matchPlan.disabled = !matches.length;
+          const options = option("","ไม่เชื่อมกับแผน",selected) + matches.map(event=>option(event.id,event.name + " · " + formatDate(event.due,shortDate) + " · " + money(event.remaining),selected)).join("");
+          if (fields.matchPlan.innerHTML !== options) fields.matchPlan.innerHTML = options;
+          fields.matchPlan.value = matches.some(event=>event.id===selected) ? selected : "";
+        }
+        const event = events.get(linked || fields.matchPlan?.value);
+        const finalize = fields.status.value === "settled" && event?.estimated && ["bill","other"].includes(event.kind);
+        form.querySelector("#entry-finalize").hidden = !finalize;
+        fields.finalizeMatch.disabled = !finalize;
+      };
+      assignmentFields(form,draft,original);
+      if (linked) for (const name of ["categoryId","subcategoryId"]) fields[name].disabled = true;
+      if (!linked) fields.cardId.innerHTML = option("","เลือกบัตรเครดิต",original?.cardId || "") + data.finance.cards.map(card=>option(card.id,card.name,original?.cardId)).join("");
       updateTreatment(original?.treatment || "");
       showFutureWarning();
+      updateMatch();
+      form.addEventListener("input",event=>{if (["title","amount"].includes(event.target.name)) updateMatch();});
       form.addEventListener("change", event => {
         const {name, value} = event.target;
         if (name === "categoryId") {
@@ -1672,6 +1782,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         if (name === "subcategoryId") draft.subcategoryId = value || null;
         if (name === "date" || name === "status") showFutureWarning();
+        if (["categoryId","date","status","treatment","cardId","matchPlan"].includes(name)) updateMatch();
       });
       form.addEventListener("click", event => {
         const control = event.target.closest("[data-entry-type]");
@@ -1679,6 +1790,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         Object.assign(draft, {type: control.dataset.entryType, categoryId: "", subcategoryId: null});
         assignmentFields(form, draft, original);
         updateTreatment("");
+        updateMatch();
         showIssue(form, "");
       });
     }
@@ -1724,7 +1836,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function exportCSV() {
-      const headers = ["วันที่ (ค.ศ.)", "รายการ", "ประเภท", "หมวดหมู่", "หมวดหมู่ย่อย", "จำนวนเงิน (บาท)", "สถานะ", "หมายเหตุ", "ลักษณะกระแสเงินสด", "รหัสแผน"];
+      const headers = ["วันที่ (ค.ศ.)", "รายการ", "ประเภท", "หมวดหมู่", "หมวดหมู่ย่อย", "จำนวนเงิน (บาท)", "สถานะ", "หมายเหตุ", "ลักษณะกระแสเงินสด", "รหัสแผน", "บัตรเครดิต", "วันครบกำหนดบัตร"];
       const csvCell = value => {
         const text = String(value ?? "");
         const sanitized = /^[\t\r\n]/.test(text) || /^\s*[=+\-@]/.test(text) ? "'" + text : text;
@@ -1736,7 +1848,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const category = categoryOf(entry.categoryId);
         return [entry.date, entry.title, kinds[entry.type], category.name, subcategoryOf(category, entry.subcategoryId)?.name,
           (entry.amountMinor / 100).toFixed(2), statuses[entry.status], entry.note,
-          ({cardPurchase: "ซื้อผ่านบัตร", loanProceeds: "เงินกู้ที่ได้รับ"})[entry.treatment] || "", entry.occurrenceId || ""];
+          ({cardPurchase: "ซื้อผ่านบัตร", loanProceeds: "เงินกู้ที่ได้รับ"})[entry.treatment] || "", entry.occurrenceId || "", data.finance.cards.find(card=>card.id===entry.cardId)?.name || "", entry.cardDue || ""];
       });
       const csv = [headers, ...records].map(row => row.map(csvCell).join(",")).join("\r\n");
       const url = URL.createObjectURL(new Blob(["\uFEFF", csv], {type: "text/csv;charset=utf-8"}));
@@ -2076,7 +2188,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         ],
         income: {salary: 3820000, salaryDay: 2, extra: 280000, extraDay: 27,
           additions: [{date: "2026-11-20", name: "โบนัสงานพิเศษ", amount: 850000}]},
-        budget: {living: 1030000, target: 900000, savings: 400000, opening: null, other: 0, categories: {}},
+        budget: {living: 1030000, target: 900000, opening: null, other: 0, categories: {}},
         adjustments: {}
       };
       for (const [title, id] of [["เงินเดือนมิถุนายน", "salary:2026-06"], ["ค่าเช่าห้อง", "rent:2026-06-05"], ["ค่าอินเทอร์เน็ตบ้าน", "net:2026-06-23"], ["ค่าไฟฟ้า", "power:2026-06-08"]]) {
@@ -2090,7 +2202,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       add("ชำระบัตรโอบฟ้าบางส่วน", 250000, "2026-06-25", "cloud-june", "credit");
       add("เครื่องชงกาแฟ · จ่ายบางส่วน", 50000, "2026-06-17", "small:0", "shopping");
       add("ซื้อของรอบบัตรโอบฟ้า", 145000, "2026-06-04", null, "shopping", "cardPurchase");
+      Object.assign(state.entries.at(-1),{cardId:"cloud",cardDue:"2026-06-25"});
       add("ซื้อของรอบบัตรกล้วยไม้", 124000, "2026-06-09", null, "food", "cardPurchase");
+      Object.assign(state.entries.at(-1),{cardId:"orchid",cardDue:"2026-06-28"});
     }
 
     function buildOccurrences() {
@@ -2145,6 +2259,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         record({id: statement.id, owner: card.id, date: statement.due, name: card.name + " · ใบแจ้งยอด",
           kind: "statement", categoryId: "credit", amount: total, components: covered, statement});
       }
+      // Unlinked pending entries contribute once; linked ones already have an occurrence.
+      for (const entry of data.entries.filter(item => !item.isDeleted && item.status === "pending" && !item.occurrenceId)) {
+        record({id:"pending-entry:" + entry.id,pendingEntry:entry.id,date:entry.date,name:entry.title,
+          kind:entry.type === "income" ? "income" : "other",categoryId:entry.categoryId,subcategoryId:entry.subcategoryId,amount:entry.amountMinor,estimated:true});
+      }
+      // Recorded purchases create one estimated bill until the actual statement is entered.
+      for (const {card,due,amount} of cardPurchaseGroups().values()) {
+        if (statements.some(item=>item.cardId===card.id && inMonth(item.due,monthOf(due)))) continue;
+        const id = "card-estimate:" + card.id + ":" + monthOf(due);
+        record({id,owner:card.id,date:due,name:card.name + " · ยอดซื้อรอใบแจ้งยอด",kind:"statement",categoryId:"credit",
+          amount,components:[],estimated:true,provisional:true,statement:{cardId:card.id,purchases:amount,fees:0,balance:0,minimum:null,planned:amount}});
+      }
       for (const event of all.values()) {
         const adjustment = adjustments[event.id] ?? {};
         event.due = adjustment.rescheduled || event.date;
@@ -2171,7 +2297,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
 
     function cashPlacement(event) {
-      if (event.kind === "income" && monthOf(event.due) < demoMonth) return null;
+      if (event.kind === "income" && !event.pendingEntry && monthOf(event.due) < demoMonth) return null;
       return monthOf(event.due) < demoMonth ? demoMonth : monthOf(event.due);
     }
 
@@ -2188,9 +2314,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const actual = Object.fromEntries(Object.keys(cashBuckets).map(key => [key, 0]));
         const expense = {...actual};
         const ordinary = actuals.filter(entry => entry.type === "expense" && !entry.occurrenceId && entry.treatment !== "cardPurchase");
-        const actualIncome = sumMoney(actuals.filter(entry => entry.type === "income" && entry.treatment !== "loanProceeds").map(entry => entry.amountMinor));
+        const pendingOrdinary = pending.filter(event=>event.pendingEntry && event.kind==="other").map(event=>({categoryId:event.categoryId,amountMinor:event.cashRemaining}));
+        ordinary.push(...pendingOrdinary);
+        const {actualEarned:actualIncome,cashOut:actualOut} = actualCashTotals(actuals);
         const financing = sumMoney(actuals.filter(entry => entry.treatment === "loanProceeds").map(entry => entry.amountMinor));
-        const actualOut = sumMoney(actuals.filter(entry => entry.type === "expense" && entry.treatment !== "cardPurchase").map(entry => entry.amountMinor));
         const expectedIncome = sumMoney(pending.filter(event => event.kind === "income").map(event => event.cashRemaining));
         for (const entry of actuals) {
           if (entry.type === "income" || entry.treatment === "cardPurchase") continue;
@@ -2262,7 +2389,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       return `<div class="pay-line">${emojiMark(event.emoji || category?.emoji || symbol, category?.color || color)}
         <div><strong>${escapeHTML(event.name)}</strong><p class="small muted">${label} · ${formatDate(event.due, shortDate)}${event.estimated ? " · ประมาณการ" : ""}${event.carry ? " · ยอดที่เผื่อไว้เดือนถัดไป" : ""}</p>
           ${statePill(...payStates[event.state])} ${event.late && event.state !== "overdue" ? statePill("เกินกำหนด", "red") : ""}</div>
-        <div><strong class="amount">${money(amount)}</strong>${button(shortAction, "manage-payment", "", `data-id="${event.id}" aria-label="${shortAction} ${escapeHTML(event.name)}"`, "ghost")}</div>
+        <div><strong class="amount">${money(amount)}</strong>${event.pendingEntry ? button(event.kind === "income" ? "ยืนยันรับ" : "ยืนยันจ่าย","edit-entry","",`data-id="${event.pendingEntry}"`,"ghost") : event.provisional ? button("ยืนยันใบแจ้งยอด","edit-statement","",`data-card="${event.owner}" data-due="${event.date}"`,"ghost") : button(shortAction, "manage-payment", "", `data-id="${event.id}" aria-label="${shortAction} ${escapeHTML(event.name)}"`, "ghost")}</div>
       </div>`;
     }
 
@@ -2326,11 +2453,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           ${moneyField("รายได้ประจำอื่นต่อเดือน", "extra", income.extra)}${numField("วันที่รับรายได้อื่น", "extraDay", income.extraDay, 1, 31)}
           <label class="field full">รายรับเพิ่มเฉพาะวัน (วันที่ | ชื่อ | บาท)<textarea name="additions" rows="3" placeholder="2026-11-20 | โบนัส | 8500">${escapeHTML(income.additions.map(row => [row.date, row.name, bahtValue(row.amount)].join(" | ")).join("\n"))}</textarea><span class="small muted">หนึ่งรายการต่อบรรทัด ใช้วันที่ ค.ศ. และวันที่ไม่ซ้ำกัน</span></label>
           <div class="full"><h2>งบใช้จ่ายและเป้าหมาย</h2></div>
-          ${moneyField("งบค่าใช้จ่ายทั่วไปต่อเดือน", "living", budget.living)}
+          ${moneyField("งบใช้จ่ายทั่วไป (เงินสด/โอน/เดบิต)", "living", budget.living)}
           ${moneyField("เป้าหมายเงินเหลือขั้นต่ำ", "target", budget.target)}
           ${moneyField("รายจ่ายอื่นตามแผนต่อเดือน", "other", budget.other)}
-          ${moneyField("เป้าหมายออม (ไม่บังคับ)", "savings", budget.savings)}
-          ${moneyField("เงินสดต้นเดือนตัวอย่าง (ไม่บังคับ)", "opening", budget.opening)}
+          <details class="full"><summary class="disclosure-label">เงินสดตั้งต้น (เพิ่มเติม)</summary><div class="form-grid">${moneyField("เงินสดต้นเดือนตัวอย่าง (ไม่บังคับ)", "opening", budget.opening)}</div></details>
           <details class="full"><summary>แบ่งงบตามหมวดหมู่ (ไม่บังคับ)</summary><div class="fin-stats">
             ${editable.map(category => moneyField(categoryLabel(category), "cap-" + category.id, budget.categories[category.id])).join("")}</div>
             <p class="small muted">วงเงินรายหมวดเป็นส่วนหนึ่งของงบทั่วไป ส่วนที่ไม่ได้แบ่งใช้ร่วมกัน</p></details>
@@ -2343,10 +2469,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const fields = form.elements;
       const error = document.querySelector("#assumption-error");
       const fail = (message, field) => { error.hidden = false; error.textContent = message; field.focus(); };
-      const values = Object.fromEntries(["salary", "extra", "living", "target", "other", "savings", "opening"].map(name =>
-        [name, ["savings", "opening"].includes(name) && !fields[name].value.trim() ? null : zeroMinor(fields[name].value)]));
+      const values = Object.fromEntries(["salary", "extra", "living", "target", "other", "opening"].map(name =>
+        [name, name === "opening" && !fields[name].value.trim() ? null : zeroMinor(fields[name].value)]));
       for (const name of Object.keys(values)) {
-        if (values[name] == null && (!["savings", "opening"].includes(name) || fields[name].value.trim())) return fail("ระบุจำนวนเงินที่ถูกต้อง (ทศนิยมไม่เกินสองตำแหน่ง)", fields[name]);
+        if (values[name] == null && (name !== "opening" || fields[name].value.trim())) return fail("ระบุจำนวนเงินที่ถูกต้อง (ทศนิยมไม่เกินสองตำแหน่ง)", fields[name]);
       }
       const salaryDay = dayValue(fields.salaryDay);
       const extraDay = dayValue(fields.extraDay);
@@ -2369,7 +2495,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
       income.current ??= {salary: income.salary, salaryDay: income.salaryDay, extra: income.extra, extraDay: income.extraDay};
       Object.assign(income, {salary: values.salary, salaryDay, extra: values.extra, extraDay, additions});
-      Object.assign(budget, {living: values.living, target: values.target, other: values.other, savings: values.savings, opening: values.opening, categories});
+      Object.assign(budget, {living: values.living, target: values.target, other: values.other, opening: values.opening, categories});
       error.hidden = true;
       showToast("บันทึกสมมติฐานแล้ว");
     }
@@ -2416,16 +2542,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         ? advanceMonth(demoMonth, 1) : demoMonth;
       const choices = due => [...events.values()].filter(event => event.cardId === card.id && !event.historical && !event.directPaid && !event.cancelled &&
         (!event.coveredBy || event.coveredBy === statement?.id) && inMonth(event.date, monthOf(due)));
+      const selectedDue = statement?.due || control.dataset.due || dateAt(month,card.day);
       dialog(statement ? "แก้ไขใบแจ้งยอด" : "เพิ่มใบแจ้งยอด", `<div class="form-grid">
-        ${dateField("วันครบกำหนดตามใบแจ้งยอด", "due", statement?.due || dateAt(month, card.day))}
+        ${dateField("วันครบกำหนดตามใบแจ้งยอด", "due", selectedDue)}
         ${moneyField("ยอดขั้นต่ำ (ไม่บังคับ)", "minimum", statement?.minimum)}
-        ${moneyField("รายการซื้ออื่น", "purchases", statement?.purchases)}
+        <p class="small muted full" id="recorded-card-purchases"></p>
+        ${moneyField("ยอดซื้ออื่นในใบแจ้งยอด (รวมที่บันทึกแล้ว)", "purchases", statement?.purchases ?? recordedCardPurchases(card.id,selectedDue))}
         ${moneyField("ดอกเบี้ยและค่าธรรมเนียม", "fees", statement?.fees)}
         ${moneyField("ยอดยกมาที่ยังไม่บันทึกในใบก่อน", "balance", statement?.balance)}
         <p class="small muted full">ยอดค้างจากใบแจ้งยอดที่มีในต้นแบบแสดงแยกอยู่แล้ว และจะถูกเผื่อในคาดการณ์เพียงครั้งเดียว</p>
         ${moneyField("วางแผนจ่ายรอบนี้ (เว้นว่างเพื่อจ่ายเต็ม)", "planned", statement?.planned)}
         <fieldset class="full" id="statement-choices"><legend>รายการตามแผนที่รวมในใบแจ้งยอด</legend><div></div></fieldset>
-        <p class="fin-tip full">เงินออกของรายการที่เลือกจะนับผ่านใบแจ้งยอดครั้งเดียว ${locked ? "ยอดและรายการถูกล็อกหลังชำระแล้ว" : ""}</p></div>`, "บันทึกใบแจ้งยอด", form => {
+        <p class="fin-tip full">แยกยอดซื้ออื่นออกจากบิลและงวดที่เลือกด้านบน ห้ามรวมยอดเดียวกันทั้งสองส่วน ${locked ? "ยอดและรายการถูกล็อกหลังชำระแล้ว" : ""}</p></div>`, "บันทึกใบแจ้งยอด", form => {
         const f = form.elements;
         const due = f.due.value;
         if (!plannerDate(due)) return showIssue(form, "ระบุวันครบกำหนด", f.due);
@@ -2435,6 +2563,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const covers = locked ? statement.covers : [...form.querySelectorAll('[name="covers"]:checked')].map(field => field.value);
         const values = Object.fromEntries(["purchases", "fees", "balance", "minimum"].map(name => [name, zeroMinor(f[name].value)]));
         for (const name of Object.keys(values)) if (values[name] == null) return showIssue(form, "ระบุจำนวนเงินที่ถูกต้อง", f[name]);
+        if (values.purchases < recordedCardPurchases(card.id,due)) return showIssue(form,"ยอดซื้อรวมต้องไม่น้อยกว่ายอดซื้อที่บันทึกไว้ในรอบนี้",f.purchases);
         const previousUnpaid = data.finance.statements.some(item =>
           item !== statement && item.cardId === card.id && item.due < due && events.get(item.id).remaining);
         if (values.balance && previousUnpaid && (!statement || values.balance !== statement.balance || statement.due !== due)) {
@@ -2451,6 +2580,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }, {opener: control, focus: locked ? '[name="planned"]' : '[name="due"]'});
       const form = modal.querySelector("form");
       const update = () => {
+        const due = form.elements.due.value;
+        const recorded = validDate(due) ? recordedCardPurchases(card.id,due) : 0;
+        form.querySelector("#recorded-card-purchases").textContent = "ยอดซื้อที่บันทึกแล้ว " + money(recorded) + " · รวมอยู่ในยอดซื้อด้านล่าง ไม่ต้องบวกซ้ำ";
+        if (!statement) form.elements.purchases.value = bahtValue(recorded);
         const list = choices(form.elements.due.value);
         form.querySelector("#statement-choices div").innerHTML = list.map(event => `<label class="checkline">
           <input type="checkbox" name="covers" value="${event.id}" ${statement?.covers.includes(event.id) ? "checked" : ""} ${locked ? "disabled" : ""}>
@@ -2468,7 +2601,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     function openPayment(control) {
       const events = buildOccurrences();
       const event = events.get(control.dataset.id);
-      if (!event) return;
+      if (!event || event.provisional || event.pendingEntry) return;
       const incoming = event.kind === "income";
       const unpaid = event.cashRemaining > 0;
       const adjustable = (event.estimated && ["bill", "other"].includes(event.kind) || incoming) && !event.cancelled && !event.coveredBy;
@@ -2623,38 +2756,40 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           const portion = applied(after) - applied(before);
           if (["debt", "installment"].includes(component.kind)) parts(component, applied(before), applied(after));
           if (component.kind === "bill") groupCost(recurring, component.categoryId, portion);
+          if (["bill","other"].includes(component.kind) && !component.cashOnly) consumption(component,portion);
           offset += component.amount;
         }
         const coveredFees = amount => Math.min(event.statement.fees, Math.max(0, amount - offset));
         const fee = coveredFees(after) - coveredFees(before);
         combined += fee;
         consumption(event, fee);
+        const recorded = recordedCardPurchases(event.statement.cardId,event.statement.due);
+        const unrecorded = Math.max(0,event.statement.purchases-recorded);
+        const unrecordedPaid = amount => Math.min(unrecorded,Math.max(0,amount-offset-event.statement.fees-recorded));
+        consumption(event,unrecordedPaid(after)-unrecordedPaid(before));
       }
       const cashMonths = [...new Set(actual.map(entry => monthOf(entry.date)))].sort();
       const periodSchedule = [...events.values()].filter(event => event.date >= period.start && event.date <= period.end && !event.coveredBy && !event.cancelled && !event.historical);
       const simpleReport = reportScreen();
-      return simpleReport + panels("กระแสเงินสดและค่าใช้จ่าย", `<div class="fin-stats">${stat("รายรับที่ได้รับจริง", money(actualEarned))}
-        ${stat("เงินกู้ที่ได้รับ", money(financing))}${stat("เงินออกจริง", money(cashOut))}
-        ${stat("เงินสดสุทธิ", money(cashIn - cashOut))}${stat("ค่าใช้จ่ายเพื่อบริโภคและค่าธรรมเนียมที่ทราบ", money(totalConsumption))}</div>`,
-        "แยกเงินสดออกจากค่าใช้จ่ายของรายการซื้อด้วยบัตร และแยกเงินกู้ออกจากรายได้") +
+      return simpleReport + panels("ค่าใช้จ่ายตามหมวดหมู่", categoryMoneyList(groups) + `<p class="small muted">รวมค่าใช้จ่ายที่จำแนกได้ ${money(totalConsumption)} · ไม่นับยอดซื้อผ่านบัตรซ้ำเมื่อชำระ</p>`) +
         panels("กระแสเงินสดรายเดือน", `<div class="table-wrap"><table><thead><tr><th>เดือน</th><th>เงินเข้า</th><th>เงินออก</th><th>สุทธิ</th></tr></thead><tbody>
         ${cashMonths.map(month => {
           const monthly = allActual.filter(entry => inMonth(entry.date, month) && entry.date >= period.start && entry.date <= period.end);
-          const inValue = sumMoney(monthly.filter(entry => entry.type === "income").map(entry => entry.amountMinor));
-          const outValue = sumMoney(monthly.filter(entry => entry.type === "expense" && entry.treatment !== "cardPurchase").map(entry => entry.amountMinor));
+          const {cashIn:inValue,cashOut:outValue} = actualCashTotals(monthly);
           return `<tr><th scope="row">${monthLabel(month)}</th><td class="amount">${money(inValue)}</td><td class="amount">${money(outValue)}</td><td class="amount">${money(inValue - outValue)}</td></tr>`;
         }).join("")}</tbody></table></div>`) +
-        `<div class="fin-grid">${panels("ค่าใช้จ่ายตามหมวดหมู่", categoryMoneyList(groups))}${panels("รายจ่ายประจำที่จ่ายจริง", categoryMoneyList(recurring))}</div>` +
-        panels("ชำระหนี้และบัตร", `<div class="fin-stats">${stat("เงินสดชำระหนี้ / บัตร", money(loanCash))}
-        ${stat("เงินต้นที่แยกได้", money(principal))}${stat("ดอกเบี้ยที่แยกได้", money(interest))}
-        ${stat("ค่าธรรมเนียมที่แยกได้", money(fees))}${stat("ดอกเบี้ยและค่าธรรมเนียมรวมที่ยังแยกไม่ได้", money(combined))}
-        ${stat("ยอดงวดที่แยกเงินต้นไม่ได้", money(unknown))}</div>`,
-        "ยอดชำระบัตรอาจมีทั้งรายการซื้อเดิม ยอดคงค้าง ดอกเบี้ย และเงินต้น") +
-        panels("ยอดตามแผนเทียบกับยอดที่จ่ายจริง", `<div class="table-wrap" tabindex="0" role="region" aria-label="ยอดตามแผนและยอดชำระ">
+        disclosure("รายละเอียดกระแสเงินสด หนี้ และบัตร", `<div class="fin-stats">${stat("รายรับจริง",money(actualEarned))}
+          ${stat("เงินกู้ที่ได้รับ",money(financing))}${stat("เงินออกจริง",money(cashOut))}${stat("เงินสดสุทธิ",money(cashIn-cashOut))}
+          ${stat("เงินสดชำระหนี้ / บัตร",money(loanCash))}${stat("เงินต้นที่แยกได้",money(principal))}
+          ${stat("ดอกเบี้ยที่แยกได้",money(interest))}${stat("ค่าธรรมเนียมที่แยกได้",money(fees))}
+          ${stat("ดอกเบี้ยและค่าธรรมเนียมรวมที่ยังแยกไม่ได้",money(combined))}${stat("ยอดงวดที่แยกเงินต้นไม่ได้",money(unknown))}</div>
+          <p class="small muted">ยอดชำระบัตรอาจมีทั้งรายการซื้อเดิม ยอดคงค้าง ดอกเบี้ย และเงินต้น</p>
+          <h3>รายจ่ายประจำที่จ่ายจริง</h3>${categoryMoneyList(recurring)}`) +
+        disclosure("ยอดตามแผนเทียบกับยอดที่จ่ายจริง", `<div class="table-wrap" tabindex="0" role="region" aria-label="ยอดตามแผนและยอดชำระ">
           <table><thead><tr><th>กำหนด</th><th>ประเภท</th><th>แผนเดิม</th><th>ชำระสะสม</th><th>ยังเหลือ</th></tr></thead><tbody>
           ${ordered(periodSchedule).map(event => `<tr><th scope="row">${escapeHTML(event.name)}</th><td>${eventTypes[event.kind][0]}</td>
-            <td class="amount">${money(event.plannedAmount)}</td><td class="amount">${money(event.paid)}</td><td class="amount">${money(event.remaining)}</td></tr>`).join("")}</tbody></table></div>`,
-          "เลือกตามวันครบกำหนดเดิม ยอดชำระสะสมอาจบันทึกคนละวัน");
+            <td class="amount">${money(event.plannedAmount)}</td><td class="amount">${money(event.paid)}</td><td class="amount">${money(event.remaining)}</td></tr>`).join("")}</tbody></table></div>
+          <p class="small muted">เลือกตามวันครบกำหนดเดิม ยอดชำระสะสมอาจบันทึกคนละวัน</p>`) + reportExport();
     }
 
     function categoryMoneyList(groups) {
@@ -3078,10 +3213,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       return `<div class="plan-cards">${data.finance.cards.map(card => {
         const rows = ordered([...events.values()].filter(event => event.kind === "statement" && event.owner === card.id)).reverse();
         return `<section class="panel plan-card-group"><div class="plan-card-heading"><div class="plan-record-name">
-          ${emojiMark("💳", "#6366f1")}<div><h3>${escapeHTML(card.name)}</h3><p class="small muted">${card.provider ? escapeHTML(card.provider) + " · " : ""}${rows.length} ใบแจ้งยอด</p></div></div>
+          ${emojiMark("💳", "#6366f1")}<div><h3>${escapeHTML(card.name)}</h3><p class="small muted">${card.provider ? escapeHTML(card.provider) + " · " : ""}${rows.filter(event=>!event.provisional).length} ใบแจ้งยอด</p></div></div>
           ${button("เพิ่มใบแจ้งยอด", "edit-statement", "plus", `data-card="${card.id}"`)}</div>
           <p class="small muted">ตัดรอบวันที่ ${card.cycle} · ครบกำหนดวันที่ ${card.day}</p>
-          ${rows.map(event => statementCard(event.statement, event)).join("") || '<div class="empty"><p>ยังไม่มีใบแจ้งยอด</p></div>'}</section>`;
+          ${rows.map(event => event.provisional ? `<section class="statement-row fin-section"><h3>ยอดซื้อรอใบแจ้งยอด · ${formatDate(event.date)}</h3><p class="small muted">ประมาณการจากรายการซื้อที่บันทึกไว้</p><strong class="amount">${money(event.amount)}</strong><div class="inline fin-section">${button("ยืนยันใบแจ้งยอด","edit-statement","plus",`data-card="${card.id}" data-due="${event.date}"`)}</div></section>` : statementCard(event.statement, event)).join("") || '<div class="empty"><p>ยังไม่มีใบแจ้งยอด</p></div>'}</section>`;
       }).join("")}</div>`;
     }
 
@@ -3214,23 +3349,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const current = forecastMonths(1, events)[0];
       const due = dueFor(demoMonth, events);
       const next = due.filter(event => event.cashRemaining);
-      const {settled} = summarize(onlyEntries(period));
-      const actual = onlyEntries(period).slice(0, 5);
+      const actual = cashActuals().filter(entry=>inMonth(entry.date,demoMonth)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,5);
       return heading("ภาพรวมการเงิน", `ข้อมูลสมมติ · ${formatDate(demoToday)}`, `<div class="inline">${button("บันทึกรายรับ", "add-entry", "inbound", 'data-type="income"')}
         ${button("บันทึกรายจ่าย", "add-entry", "outbound", 'data-type="expense"', "primary")}</div>`) +
         plannerHero(current) +
         `<div class="summary-grid">
           ${summaryCard("รายรับจริง",current.actualIncome,"inbound","เงินรับจริงเดือนตัวอย่าง","income")}
           ${summaryCard("เงินออกจริง",current.actualOut,"outbound","เงินจ่ายจริงเดือนตัวอย่าง","expense")}
-          ${summaryCard("ยอดตามกำหนดเดือนนี้",sumMoney(due.map(event => event.amount)),"calendar",due.length + " รายการตามกำหนด","remaining")}
+          ${summaryCard("ยังต้องชำระตามแผน",sumMoney(next.map(event => event.cashRemaining)),"calendar",next.length + " รายการ · เกินกำหนด " + next.filter(event=>event.late).length,"remaining")}
         </div>
         <div class="fin-grid">
-          ${panels("ถึงกำหนดใกล้ที่สุด", rowList(next.filter(event => !event.late).slice(0, 3), "ไม่มีรายการที่จะถึงกำหนด") +
+          ${panels("รายการที่ต้องจัดการ", rowList([...next.filter(event=>event.late),...next.filter(event=>!event.late)].slice(0,3), "ไม่มีรายการที่ต้องชำระ") +
             (next.some(event => event.late) ? `<p class="small expense">เกินกำหนด ${next.filter(event => event.late).length} รายการ</p>` : ""), "", plannerLink("planning", "กำหนดจ่าย"))}
           ${panels("กำหนดผ่อนครบ", milestoneList(events, 3))}
         </div>` + dashboardForecast(events) +
-        disclosure("รายการล่าสุดในสมุดบัญชี", `<div class="heading">${periodControl()}<a class="button" href="#/transactions">เปิดรายการ</a></div>
-          <p class="small muted">รับ ${money(settled.income)} · จ่าย ${money(settled.expense)} ตามยอดบันทึก</p>${entryTable(actual)}`);
+        disclosure("รายการล่าสุดในสมุดบัญชี", `<div class="heading"><p class="small muted">รายการจริงเดือนตัวอย่าง</p><a class="button" href="#/transactions">เปิดรายการ</a></div>${entryTable(actual)}`);
     }
 
     function settingsSection(id, title, copy, image, content) {
