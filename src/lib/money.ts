@@ -1,0 +1,10 @@
+export function parseMinor(value: string): number {
+  const clean = value.trim()
+  if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) throw new Error('ระบุจำนวนเงินเป็นตัวเลข ทศนิยมไม่เกินสองตำแหน่ง')
+  const [whole, fraction = ''] = clean.split('.')
+  const minor = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  if (!Number.isSafeInteger(minor)) throw new Error('จำนวนเงินเกินขอบเขตที่รองรับ')
+  return minor
+}
+export const minorInput = (minor: number | null) => minor === null ? '' : Math.trunc(minor / 100) + '.' + String(minor % 100).padStart(2, '0')
+export const money = (minor: number) => new Intl.NumberFormat('th-TH', {style:'currency',currency:'THB'}).format(minor / 100)

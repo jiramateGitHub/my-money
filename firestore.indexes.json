@@ -1,0 +1,4 @@
+{
+  "indexes": [{"collectionGroup":"transactions","queryScope":"COLLECTION","fields":[{"fieldPath":"deletedAt","order":"ASCENDING"},{"fieldPath":"month","order":"ASCENDING"},{"fieldPath":"date","order":"DESCENDING"}]}],
+  "fieldOverrides": []
+}

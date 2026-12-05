@@ -692,7 +692,7 @@ No credential values in document. Use Firebase CLI on demand, verify selected pr
 
 ### 15.3 GitHub Pages
 
-GitHub Free Pages public repo; deployed assets public even when eligible private repo. Never commit private Excel/CSV/backup/credential. Check git check-ignore and git ls-files finance-report.xlsx before push; gitignore doesn't erase tracked history, inspect if ever committed. Repo branch currently master; use actual default branch, don't rename needlessly. Vite base /my-money/ for project site (adjust to real repo); / for user site/root domain. HashRouter #/planning no server rewrites
+GitHub Free Pages public repo; deployed assets public even when eligible private repo. Never commit private Excel/CSV/backup/credential. Check git check-ignore and git ls-files finance-report.xlsx before push; gitignore doesn't erase tracked history, inspect if ever committed. Repo branch currently main; use actual default branch, don't rename needlessly. Vite uses relative base './' for static Pages hosting; verify asset URLs on the deployed project site. HashRouter #/planning no server rewrites
 
 Settings > Pages > GitHub Actions. Push default branch/workflow_dispatch -> checkout -> setup Node LTS + npm cache -> npm ci -> lint/typecheck/unit/build -> upload only dist -> deploy Pages. Use current official action versions; least permissions contents read/pages write/id-token write, github-pages environment, concurrency group. VITE_ identifiers via Actions variables; no admin credentials. No Excel/prototype/backup copy into public/dist. Verify HTTPS and owner rules. Rollback revert + redeploy, check data schema compatibility. Firebase Usage and browser diagnostics sufficient, no monitoring service
 
@@ -722,19 +722,28 @@ No additional phase required to complete MVP. Import/backup minimal as agreed; C
 
 | Phase | Status | Notes |
 |---|---|---|
-| 1 | Not started | Owner bootstrap first |
+| 1 | Implemented — pending Firebase verification | React shell, auth, masters/config; 27/27 unit/mock SDK tests; Build/Lint pass. Owner must configure Firebase and verify actual login, Rules and persistence. |
 | 2 | Not started | |
 | 3 | Not started | |
 | 4 | Not started | |
 | 5 | Not started | |
 
-### 16.4 MVP acceptance & decisions
+### 16.4 Phase 1 implementation notes (2026-12-09)
+
+- Implemented React/Vite shell, HashRouter, Tailwind v4, self-host Noto Sans Thai, responsive navigation, login/logout/reset, owner-only route gate, Firestore memory cache and TanStack Query singleton.
+- Settings: category/subcategory create/edit/archive, methods/cards, income/budget assumptions, preferences, idempotent bootstrap. No sample financial data written. Basic settings date/select controls use native inputs; shared searchable/custom date controls will be introduced with Transactions in Phase 2 rather than delaying Phase 1.
+- Normal bootstrap requires five document reads (mock test); first initialization reads again in transaction and creates only missing documents. Cache reused across menus. Config revision checks and atomic snapshot; snapshots in monthlyConfigs represent effective-month boundaries; future resolver chooses latest effective snapshot/default not after requested month. No production quota measurement yet.
+- Dev URL http://localhost:3000; Vite relative base './' supports GitHub Pages project/root URLs with HashRouter. Default branch is main. Five mobile menu links during Phase 1; add-entry action follows Phase 2.
+- Tests: strict TypeScript / production Build / ESLint pass; Vitest 27/27 (12 money/date, 10 schema, 5 mocked repository); visual QA on actual login and isolated synthetic settings at desktop 1440/mobile 390/320 including narrow dialog. No production auth bypass, fixture removed. Build login JS 131.85 KiB-equivalent reported kB gzip; protected OwnerApp 168.33 kB gzip, SettingsPage 7.39 kB gzip. Vite reports a >500 kB uncompressed protected chunk (Firebase/validation), deliberately lazy loaded after authentication; no size warning suppression.
+- Remaining Phase 1 gate: owner creates Spark/Firestore Standard + Email/Password account, fills ignored .env.local with the variable names in §15.2, replaces owner UID placeholder in firestore.rules and publishes Rules, then verifies owner login, actual Settings save/reload, sign-out and unauthorized/other UID denial. Do not mark Phase 1 complete before verification. Firebase Emulator/Rules tests still pending. No credentials or personal files read/written.
+
+### 16.5 MVP acceptance & decisions
 
 All five menus working with persistent data, v0.6 journeys preserved excluding demo utilities. Financial rules and security tests pass, minimal import/backup validated, real data protected, GitHub Pages deployed, quota measured and no paid services. Stop adding features once MVP works
 
 Design decisions: React/Vite, Tailwind v4/custom tokens, HashRouter, Fontsource, Standard Firestore, owner UID-only rules, memory-only cache, master singleton docs, canonical transactions, sparse adjustments, client-derived forecast, five phases. Clarifications beyond prototype: explicit rollover, billingMonth anchored by cutoff, Bangkok real dates and concurrent mutation safeguards. Quota targets/schema require validation in development; no production result claimed
 
-### 16.5 Official references
+### 16.6 Official references
 
 Checked 2026-12-09; verify versions/limits at implementation:
 - https://vite.dev/guide/
