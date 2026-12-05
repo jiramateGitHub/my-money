@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
-  <title>My Money · v0.5 — Simplify Financial Logic</title>
+  <title>My Money · v0.6 — Final Prototype</title>
 <!-- Embedded Noto Sans Thai. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
@@ -208,8 +208,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .pending-strip > strong { display: inline-flex; align-items: center; gap: 7px; margin: 3px 4px 3px 0; }
     .pending-strip > strong .icon { color: var(--pending); }
     .pending-strip button { min-height: 38px; }
-    .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
-    .chart-panel { padding: 15px 17px; }
     .legend { font-size: .82rem; color: var(--muted); padding-top: 5px; gap: 6px 14px; }
     .legend span { display: flex; align-items: center; gap: 5px; }
     .swatch { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--swatch); }
@@ -281,13 +279,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     dl { margin: 10px 0 0; }
     dl div { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
     dt { color: var(--muted); } dd { margin: 0; font-weight: 700; }
-    .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
-    .report-table { padding: 15px 17px; }
-    .report-table .panel-head { margin-bottom: 8px; }
-    .report-bar { height: 7px; background: #edf2f1; border-radius: 999px; overflow: hidden; margin-top: 4px; }
-    .report-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
-    .report-bar.expense-bar span { background: #a55460; }
-    .report-table td:first-child { width: 55%; }
     dialog { width: min(540px, calc(100% - 26px)); max-height: calc(100dvh - 26px); padding: 0; border: 1px solid var(--line); border-radius: 17px; color: var(--text); box-shadow: 0 25px 65px #10252043; }
     dialog::backdrop { background: #10272485; }
     .dialog-content { padding: 16px 18px; }
@@ -335,7 +326,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .top-actions .tag { font-size: .72rem; padding-inline: 6px; }
       main { padding-top: 18px; }
       .heading { margin-bottom: 13px; }
-      .cards, .dashboard-grid, .report-grid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+      .cards{ grid-template-columns: minmax(0, 1fr); gap: 9px; }
       .metric { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 7px; padding: 10px 12px; }
       .metric-top { grid-row: 1 / span 3; width: auto; margin: 0; align-self: center; }
       .metric-top > .icon { display: none; }
@@ -344,7 +335,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .pending-strip { gap: 1px 4px; }
       .pending-strip > strong { width: 100%; }
       .pending-strip button { padding-inline: 7px; min-height: 44px; }
-      .chart-panel, .report-table, .category-panel, .settings-panel, .filters { padding-inline: 12px; }
+      .category-panel, .settings-panel, .filters { padding-inline: 12px; }
       .donut-layout { grid-template-columns: 96px minmax(0, 1fr); }
       .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
       .list-panel { padding: 0 11px; }
@@ -359,7 +350,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .ledger-table td.date { grid-area: 3 / 1; font-size: .8rem; }
       .ledger-table td.state { grid-area: 2 / 2 / span 2; text-align: right; align-self: center; }
       .ledger-table td.actions { grid-area: 4 / 2; }
-      .report-table td, .report-table th { padding-inline: 4px; }
       .login { padding: 15px; }
       .login-card { grid-template-columns: 1fr; }
       .login-art { padding: 15px 26px; }
@@ -414,10 +404,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .hero-fact { background:#ffffff20;padding:9px 11px;border-radius:13px;min-width:0; }
     .hero-fact strong { display:block;font-size:1.12rem; }
     .hero .button { color:#332477;background:#fff; }
-    .quick-actions { display:flex;gap:7px;flex-wrap:wrap;margin:0 0 17px; }
-    .quick-actions .button { font-size:.89rem; }
-    .quick-actions .button:first-child .icon { color:#057653; }
-    .quick-actions .button:nth-child(2) .icon { color:#a8274b; }
     .fin-section { margin:16px 0; }
     .fin-title { margin-bottom:10px; }
     .fin-panel { padding:15px 17px; margin-bottom:12px; }
@@ -536,13 +522,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .mobile-report { display:none; }
     .add-menu { display:grid; gap:7px; }
     .add-menu .button { justify-content:flex-start; min-height:48px; }
-    .quick-actions .extra-actions > div { display:flex; gap:6px; flex-wrap:wrap; }
     .palette-field label { min-width:44px; }
     .brand,.avatar,.nav a[aria-current="page"],.bottom-nav a[aria-current="page"] { font-weight:650; }
     .ledger-filters > .field { min-width:0; }
     @media(min-width:901px) {
-      .quick-actions { align-items:center; }
-      .quick-actions .extra-actions[open] > summary { display:none; }
     }
     @media(max-width:900px) {
       .mobile-report { display:inline-flex; }
@@ -564,13 +547,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .hero-body { margin-top:5px; gap:9px; }
       .hero-fact { padding:5px 8px; }
       .hero-value { margin:2px 0; }
-      .quick-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-bottom:11px; }
-      .quick-actions .button { padding-inline:6px; }
-      .quick-actions .extra-actions { grid-column:1/-1; }
-      .quick-actions .extra-actions > summary { text-align:center; }
-      .quick-actions .extra-actions > div { display:flex; flex-wrap:wrap; gap:5px; padding-bottom:5px; }
       .hub-list { grid-template-columns:minmax(0,1fr); }
-      .category-panel,.chart-panel,.report-table,.filters,.settings-panel,.fin-panel { padding-inline:12px; }
+      .category-panel,.filters,.settings-panel,.fin-panel { padding-inline:12px; }
       .fin-grid { gap:8px; }
       .fin-section { margin:10px 0; }
       .emoji { inline-size:28px; block-size:28px; font-size:15px; }
@@ -611,15 +589,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .month-picker .field { flex:1; }
     .month-picker .button { flex:none; }
     .plan-filters { margin-bottom:12px; }
-    .report-table .button { max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:left; justify-content:flex-start; }
-    .report-table td.money { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
     select:disabled { background:#f3f4f8; color:var(--muted); }
     @media(max-width:1150px) {
       .ledger-filters, .ledger-extra .filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .ledger-filters .search { grid-column:1/-1; }
     }
     @media(max-width:760px) {
-      .report-grid { grid-template-columns:minmax(0,1fr); }
       .ledger-table th,.ledger-table td { padding-inline:5px; }
       .heading > .period { width:100%; }
     }
@@ -729,9 +704,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     /* Planning: schedule workspace, plan catalogue and card statements. */
     .planning-screen { display:grid; gap:16px; min-width:0; }
     .planning-screen > *, .plan-workspace > *, .plan-side > *, .plan-catalogue > * { min-width:0; }
-    .plan-heading { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; }
-    .plan-heading p { margin-top:4px; }
-    .plan-heading .inline { gap:8px; }
     .plan-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:5px; border:1px solid var(--line);
       border-radius:13px; background:#eeeff6; width:min(100%,660px); }
     .plan-tabs button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:48px; padding:7px 10px;
@@ -829,9 +801,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
     @media(max-width:600px) {
       .planning-screen { gap:11px; }
-      .plan-heading { gap:10px; }
-      .plan-heading .inline { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
-      .plan-heading .button { padding-inline:7px; }
       .plan-tabs { width:100%; gap:3px; }
       .plan-tabs button { flex-direction:column; gap:3px; min-height:66px; font-size:.8rem; padding:5px 3px; }
       .plan-tabs button .icon { width:18px; height:18px; }
@@ -897,7 +866,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
     .page-content { display:grid; align-content:start; gap:var(--page-gap); }
     .page-content > *, .page-content .page-columns > * { min-width:0; }
-    .page-content > :is(.heading,.hero,.quick-actions,.panel,.report-grid,.dashboard-grid,.pending-strip) { margin:0; }
+    .page-content > :is(.heading,.hero,.panel,.pending-strip) { margin:0; }
     .page-content .heading { align-items:center; gap:12px 20px; }
     .page-content .heading > div:first-child { min-width:0; }
     .page-content .heading p { font-size:.86rem; margin-top:4px; }
@@ -905,9 +874,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .page-content .planning-screen { gap:var(--page-gap); }
     .page-content .planning-screen > .heading { margin:0; }
     .page-content .panel-head { align-items:center; }
-    .page-content .fin-grid,.page-content .report-grid,.page-columns { align-items:start; gap:var(--page-gap); }
+    .page-content .fin-grid,.page-columns { align-items:start; gap:var(--page-gap); }
     .page-content .fin-grid > .fin-panel { margin:0; }
-    .page-content :is(.fin-panel,.category-panel,.settings-panel,.filters,.report-table,.chart-panel) { padding:var(--panel-pad); }
+    .page-content :is(.fin-panel,.category-panel,.settings-panel,.filters) { padding:var(--panel-pad); }
     .page-content .list-panel { padding-inline:var(--panel-pad); }
     .page-content .plan-schedule { padding-inline:var(--panel-pad); }
     .page-content .plan-month-bar { padding:12px var(--panel-pad); }
@@ -932,12 +901,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .page-content .pay-line .button { min-height:44px; border-color:var(--line); }
     .page-content .pay-line .status { margin-top:4px; white-space:normal; }
     .page-content .pay-line > .amount,.page-content .pay-line .amount { text-align:right; font-weight:650; }
-    .page-content .ledger-table th,.page-content .report-table th { background:var(--neutral-soft); }
-    .page-content .report-table th,.page-content .report-table td { padding:8px 6px; }
-    .page-content .report-table .button { padding-inline:4px; }
-    .page-content .report-bar { background:var(--neutral-soft); }
-    .page-content .report-table .report-bar span { background:var(--positive); }
-    .page-content .report-table .report-bar.expense-bar span { background:var(--expense); }
+    .page-content .ledger-table th{ background:var(--neutral-soft); }
     .page-content .ledger-filters { grid-template-columns:minmax(0,1.65fr) repeat(2,minmax(0,1fr)) minmax(0,1.35fr); gap:10px; }
     .page-content .ledger-filters > .search,.page-content .ledger-filters > .period-field { grid-column:auto; }
     .page-content .ledger-extra .filter-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
@@ -972,7 +936,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .page-content .settings-grid > :last-child { grid-column:1/-1; }
     }
     @media(max-width:760px) {
-      .page-content .report-grid,.page-content .fin-grid { grid-template-columns:minmax(0,1fr); }
+      .page-content .fin-grid { grid-template-columns:minmax(0,1fr); }
     }
     @media(max-width:600px) {
       :root { --page-gap:11px; --panel-pad:12px; }
@@ -997,7 +961,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .page-content .pay-line .status { font-size:.73rem; }
       .page-content .settings-grid { grid-template-columns:minmax(0,1fr); }
       .settings-section .master-actions { justify-content:flex-start; }
-      .page-content .report-table td,.page-content .report-table th { padding-inline:3px; }
       .page-content .ledger-table td.actions { align-self:start; }
       .page-content .ledger-table td.actions .button { width:44px; }
     }
@@ -1006,11 +969,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .page-content .pay-line { grid-template-columns:28px minmax(0,1fr) minmax(0,40%); gap:6px; }
       .page-content .pay-line > .emoji { width:28px; height:28px; }
       .page-content .settings-section .master-actions { flex-basis:100%; }
-      .page-content .report-table table { table-layout:fixed; }
-      .page-content .report-table :is(th,td):first-child { width:42%; }
-      .page-content .report-table :is(th,td):nth-child(2) { width:38%; }
-      .page-content .report-table :is(th,td):nth-child(3) { width:20%; }
-      .page-content .report-table td.money { font-size:.82rem; overflow-wrap:anywhere; }
     }
   </style>
 </head>
@@ -1159,22 +1117,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       return total;
     }
 
-    function summarize(entries) {
-      const totals = {settled: {income: 0, expense: 0}, pending: {income: 0, expense: 0}};
-      const groups = {income: new Map(), expense: new Map()};
-      for (const entry of entries) {
-        const {status, type, amountMinor, categoryId} = entry;
-        totals[status][type] = addMinor(totals[status][type], amountMinor);
-        if (status === "settled") {
-          const group = groups[type];
-          group.set(categoryId, addMinor(group.get(categoryId) ?? 0, amountMinor));
-        }
-      }
-      return {...totals, groups, net: totals.settled.income - totals.settled.expense};
-    }
-
-    function ranked(summary, type) {
-      return [...summary.groups[type]].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    function pendingTotals(entries) {
+      const totals = {income:0,expense:0};
+      for (const entry of entries) if (entry.status === "pending") totals[entry.type] = addMinor(totals[entry.type],entry.amountMinor);
+      return totals;
     }
 
     function button(label, action, image, extra = "", style = "") {
@@ -1309,22 +1255,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <section class="panel list-panel" id="ledger-results" aria-labelledby="results-title">${ledgerResults()}</section>`;
     }
 
-    function reportGroups(summary, type) {
-      const rows = ranked(summary, type);
-      const total = summary.settled[type];
-      return `<section class="panel report-table" aria-label="${kinds[type]}ตามหมวดหมู่">
-        <div class="panel-head"><div><h2>${kinds[type]}ตามหมวดหมู่</h2><p class="small muted">เฉพาะรายการเสร็จสิ้น</p></div></div>
-        ${rows.length ? `<table><thead><tr><th scope="col">หมวดหมู่</th><th scope="col" class="money">ยอดรวม</th><th scope="col" class="money">สัดส่วน</th></tr></thead>
-          <tbody>${rows.map(([id, value]) => {
-            const share = value / total * 100;
-            return `<tr><td><button type="button" class="button ghost" ${drillAttributes(type, "settled", id)}>${categoryLabel(categoryOf(id))}</button>
-              <div class="report-bar ${type === "expense" ? "expense-bar" : ""}" aria-hidden="true"><span style="width:${share}%"></span></div></td>
-              <td class="money amount">${money(value)}</td><td class="money">${share.toFixed(1)}%</td></tr>`;
-          }).join("")}</tbody><tfoot><tr><th scope="row">รวม</th><th class="money amount">${money(total)}</th><th class="money">100%</th></tr></tfoot></table>`
-          : emptyState("ไม่มีรายการในช่วงนี้", "เลือกช่วงเวลาอื่นเพื่อดูยอดตามหมวดหมู่")}
-      </section>`;
-    }
-
     function actualCashTotals(entries) {
       const actual = entries.filter(entry=>!entry.isDeleted && entry.status==="settled" && entry.date<=demoToday);
       return {
@@ -1336,7 +1266,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     function reportScreen() {
       const entries = onlyEntries(period);
-      const summary = {...summarize(entries),...actualCashTotals(entries)};
+      const summary = {pending:pendingTotals(entries),...actualCashTotals(entries)};
       return heading("รายงานการเงิน", "กระแสเงินสดจริงและค่าใช้จ่ายตามหมวดหมู่", periodControl()) +
         metrics(summary);
     }
@@ -1404,7 +1334,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
     function loginScreen() {
       return `<main class="login"><div class="login-card"><section class="login-content">
-        <div class="brand">${brand}</div><span class="tag">v0.5 — Simplify Financial Logic</span>
+        <div class="brand">${brand}</div><span class="tag">v0.6 — Final Prototype</span>
         <h1 id="page-title" tabindex="-1">จัดการเงินวันนี้<br>วางแผนเดือนถัดไป</h1>
         <p class="muted">บันทึกรายรับรายจ่าย วางแผนภาระ และลองคำนวณก่อนผ่อน</p>
         ${button("เข้าสู่โหมดทดลอง", "login", "arrow", "", "primary")}
@@ -1446,7 +1376,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <div><header class="topbar">
             <div class="crumb"><span class="muted">My Money</span>${icon("right")}<strong>${label}</strong></div>
             <a class="brand mobile-brand" href="#/" aria-label="My Money ภาพรวม">${brand}</a>
-            <div class="top-actions"><span class="tag" aria-label="v0.5 — Simplify Financial Logic">ต้นแบบ v0.5</span>
+            <div class="top-actions"><span class="tag" aria-label="v0.6 — Final Prototype">ต้นแบบ v0.6</span>
               <span class="desktop-add">${button("เพิ่มรายการ", "add-entry", "plus", "", "primary")}</span>
               <a class="avatar" href="#/settings" aria-label="ตั้งค่าโปรไฟล์">ด</a></div></header>
             <main id="main-content" class="page-content page-${currentPage}" tabindex="-1">${screen}</main></div>
@@ -1454,7 +1384,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
       enhanceControls(app);
       if (focus) app.querySelector(focus)?.focus();
-      document.title = signedIn ? `${pages[currentPage][0]} · My Money` : "My Money · v0.5 — Simplify Financial Logic";
+      document.title = signedIn ? `${pages[currentPage][0]} · My Money` : "My Money · v0.6 — Final Prototype";
     }
 
     function route() {
@@ -1643,6 +1573,45 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       return cardPurchaseGroups(exclude).get(cardId + ":" + monthOf(due))?.amount || 0;
     }
 
+    // History suggestions are local, deterministic and never create a transaction by themselves.
+    const historyTitle = title => String(title ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("th-TH");
+
+    function reusableEntries(type, exclude = null) {
+      return cashActuals().filter(entry => {
+        const category = categoryOf(entry.categoryId);
+        return entry !== exclude && entry.type === type && !entry.occurrenceId && entry.treatment !== "loanProceeds" &&
+          category && !category.archived && category.type === type &&
+          (!entry.treatment || entry.treatment === "cardPurchase" && data.finance.cards.some(card => card.id === entry.cardId));
+      }).sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id);
+    }
+
+    function recentEntryChoices(type, limit = 12) {
+      const seen = new Set();
+      return reusableEntries(type).filter(entry => {
+        const key = historyTitle(entry.title) + "|" + entry.categoryId + "|" + (entry.cardId || "");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0,limit);
+    }
+
+    function suggestedCategory(type,title,exclude = null) {
+      const key = historyTitle(title);
+      if (!key) return null;
+      const entry = reusableEntries(type,exclude).find(item => historyTitle(item.title) === key);
+      if (!entry) return null;
+      const child = subcategoryOf(categoryOf(entry.categoryId),entry.subcategoryId);
+      return {categoryId:entry.categoryId,subcategoryId:child && !child.archived ? child.id : null};
+    }
+
+    function repeatEntryDraft(source) {
+      const category = categoryOf(source.categoryId);
+      const child = subcategoryOf(category,source.subcategoryId);
+      return {type:source.type,date:demoToday,title:source.title,amountMinor:source.amountMinor,categoryId:source.categoryId,
+        subcategoryId:child && !child.archived ? child.id : null,status:"settled",note:"",treatment:source.treatment || "",
+        cardId:source.treatment === "cardPurchase" ? source.cardId : ""};
+    }
+
     function openEntry(original, opener, initialType = "expense") {
       const today = demoToday;
       const linked = original?.occurrenceId;
@@ -1654,10 +1623,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       dialog(original ? "แก้ไขรายการ" : "เพิ่มรายการ", `<div class="form-grid">
         <div class="full"><div class="segmented" role="group" aria-label="ประเภทรายการ">${typeButtons}</div></div>
         <input type="hidden" id="entry-type" name="type">
+        ${original ? "" : `<label class="field full" id="repeat-entry-field">ใช้รายการล่าสุด<select name="repeatEntry"></select><span class="small muted">เลือกเพื่อกรอกข้อมูลเดิม ไม่บันทึกหรือเชื่อมแผนอัตโนมัติ</span></label>`}
         ${dateField("วันที่รายการ", "date", draft.date)}
         <label class="field">จำนวนเงิน (บาท)<input name="amount" inputmode="decimal" placeholder="0.00" maxlength="17" required value="${original ? (original.amountMinor / 100).toFixed(2) : ""}"></label>
-        <label class="field full">ชื่อรายการ<input name="title" required maxlength="120" placeholder="เช่น ค่าอาหารกลางวัน" value="${escapeHTML(draft.title)}"></label>
+        <label class="field full">ชื่อรายการ<input name="title" required maxlength="120" placeholder="เช่น ค่าอาหารกลางวัน" value="${escapeHTML(draft.title)}" autocomplete="off"></label>
         <label class="field full">หมวดหมู่<select name="categoryId" required></select></label>
+        ${original ? "" : '<div class="full" id="category-suggestion" hidden><button type="button" class="button ghost" data-use-category></button><p class="small muted">แนะนำจากชื่อรายการที่เคยบันทึก</p></div>'}
         ${linked ? '<p class="fin-tip full">เชื่อมกับแผนแล้ว การแก้ไขยอด วันที่ หรือสถานะจะปรับยอดคงเหลือของแผน</p>' :
           '<label class="field full"><span id="treatment-label">วิธีชำระ</span><select name="treatment"></select></label><label class="field full" id="entry-card-field" hidden>บัตรเครดิต<select name="cardId"></select><span class="small muted" id="entry-card-due"></span></label><div class="full" id="entry-plan-match" hidden><label class="field">แผนที่อาจตรงกัน<select name="matchPlan"></select></label><p class="small muted">เลือกเองเพื่อไม่ให้นับยอดซ้ำ</p></div><p class="fin-tip full" id="entry-card-plan-warning" hidden></p>'}
         <label class="field full">สถานะ<select name="status">${Object.entries(statuses).map(([id,label]) => option(id,label,draft.status)).join("")}</select></label>
@@ -1766,15 +1737,64 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         form.querySelector("#entry-finalize").hidden = !finalize;
         fields.finalizeMatch.disabled = !finalize;
       };
+      let categorySuggestion = null;
+      function updateHistoryChoices() {
+        if (original) return;
+        const choices = recentEntryChoices(draft.type);
+        const container = form.querySelector("#repeat-entry-field");
+        container.hidden = !choices.length;
+        fields.repeatEntry.disabled = !choices.length;
+        fields.repeatEntry.innerHTML = option("","เลือกรายการเดิม (ไม่บังคับ)","") +
+          choices.map(entry => option(String(entry.id),entry.title + " · " + money(entry.amountMinor),"")).join("");
+      }
+      function updateCategorySuggestion() {
+        if (original) return;
+        categorySuggestion = suggestedCategory(draft.type,fields.title.value);
+        const container = form.querySelector("#category-suggestion");
+        const differs = categorySuggestion && (categorySuggestion.categoryId !== fields.categoryId.value ||
+          (categorySuggestion.subcategoryId || "") !== fields.subcategoryId.value);
+        container.hidden = !differs;
+        if (differs) {
+          const category = categoryOf(categorySuggestion.categoryId);
+          const child = subcategoryOf(category,categorySuggestion.subcategoryId);
+          container.querySelector("button").textContent = "ใช้หมวดหมู่ " + category.name + (child ? " / " + child.name : "");
+        }
+      }
+      function applyRepeat(id) {
+        const source = reusableEntries(draft.type).find(entry => String(entry.id) === id);
+        if (!source) return;
+        Object.assign(draft,repeatEntryDraft(source));
+        fields.title.value = draft.title;
+        fields.amount.value = bahtValue(draft.amountMinor);
+        fields.date.value = draft.date;
+        fields.status.value = draft.status;
+        fields.note.value = "";
+        assignmentFields(form,draft,original);
+        updateTreatment(draft.treatment);
+        fields.cardId.value = draft.cardId;
+        fields.matchPlan.value = "";
+        fields.finalizeMatch.checked = true;
+        fields.repeatEntry.value = "";
+        showFutureWarning();
+        updateCategorySuggestion();
+        updateMatch();
+        showIssue(form,"");
+      }
       assignmentFields(form,draft,original);
       if (linked) for (const name of ["categoryId","subcategoryId"]) fields[name].disabled = true;
       if (!linked) fields.cardId.innerHTML = option("","เลือกบัตรเครดิต",original?.cardId || "") + data.finance.cards.map(card=>option(card.id,card.name,original?.cardId)).join("");
       updateTreatment(original?.treatment || "");
       showFutureWarning();
+      updateHistoryChoices();
+      updateCategorySuggestion();
       updateMatch();
-      form.addEventListener("input",event=>{if (["title","amount"].includes(event.target.name)) updateMatch();});
+      form.addEventListener("input",event=>{
+        if (event.target.name === "title") updateCategorySuggestion();
+        if (["title","amount"].includes(event.target.name)) updateMatch();
+      });
       form.addEventListener("change", event => {
         const {name, value} = event.target;
+        if (name === "repeatEntry") return applyRepeat(value);
         if (name === "categoryId") {
           draft.categoryId = value;
           draft.subcategoryId = null;
@@ -1782,14 +1802,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         if (name === "subcategoryId") draft.subcategoryId = value || null;
         if (name === "date" || name === "status") showFutureWarning();
+        if (["categoryId","subcategoryId"].includes(name)) updateCategorySuggestion();
         if (["categoryId","date","status","treatment","cardId","matchPlan"].includes(name)) updateMatch();
       });
       form.addEventListener("click", event => {
+        if (event.target.closest("[data-use-category]") && categorySuggestion) {
+          Object.assign(draft,categorySuggestion);
+          assignmentFields(form,draft,original);
+          updateCategorySuggestion();
+          updateMatch();
+          return;
+        }
         const control = event.target.closest("[data-entry-type]");
         if (!control || control.dataset.entryType === draft.type) return;
         Object.assign(draft, {type: control.dataset.entryType, categoryId: "", subcategoryId: null});
         assignmentFields(form, draft, original);
         updateTreatment("");
+        if (!linked) fields.cardId.value = "";
+        updateHistoryChoices();
+        updateCategorySuggestion();
         updateMatch();
         showIssue(form, "");
       });
@@ -1885,7 +1916,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         ledger = ledgerFilters(period, {type: control.dataset.type, status: control.dataset.status, categoryId: control.dataset.category});
         go("transactions");
       },
-      "expense-report"() { go("reports"); },
       "custom-period": openPeriod,
       "clear-ledger"(control) {
         ledger = ledgerFilters(period);
@@ -3226,7 +3256,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       return attrs ? `<button type="button" class="panel plan-summary-card summary-card ${modifier}" ${attrs}>${content}</button>` :
         `<section class="panel plan-summary-card summary-card ${modifier}">${content}</section>`;
     }
-    const planSummaryCard = summaryCard;
 
     function planBreakdown(outstanding) {
       const groups = new Map();
@@ -3258,9 +3287,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           ${iconButton("เดือนถัดไป", "plan-month-step", "right", 'data-step="1"' + (month >= "2034-07" ? " disabled" : ""), "")}
         </div></section>
         <div class="plan-summary">
-          ${planSummaryCard("ยอดตามกำหนด",sumMoney(due.map(event => event.amount)),"calendar",due.length + " รายการในรอบนี้")}
-          ${planSummaryCard("ชำระแล้ว",sumMoney(due.map(event => event.paid)),"check",settled.length + " รายการชำระครบ","paid")}
-          ${planSummaryCard("ยังต้องจ่าย",remaining,"wallet",outstanding.length + " รายการ · เกินกำหนด " + overdue.length,"remaining")}
+          ${summaryCard("ยอดตามกำหนด",sumMoney(due.map(event => event.amount)),"calendar",due.length + " รายการในรอบนี้")}
+          ${summaryCard("ชำระแล้ว",sumMoney(due.map(event => event.paid)),"check",settled.length + " รายการชำระครบ","paid")}
+          ${summaryCard("ยังต้องจ่าย",remaining,"wallet",outstanding.length + " รายการ · เกินกำหนด " + overdue.length,"remaining")}
         </div>
         <div class="plan-workspace">
           <section class="panel plan-schedule" aria-labelledby="plan-schedule-title">
