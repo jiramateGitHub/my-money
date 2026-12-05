@@ -1,0 +1,750 @@
+# My Money — SYSTEM DESIGN
+
+Version: 1.0 (design baseline) | Reference: prototype.html v0.6 | Updated: 2026-12-09  
+Status: Approved product scope, implementation not started | th-TH · THB · Asia/Bangkok
+
+เอกสารหลักไฟล์เดียวสำหรับพัฒนาระบบจริง ใช้ Prototype v0.6 เป็น reference ของ UX/UI และ functional behavior ไม่ยกโค้ด HTML ทั้งหมดมาใช้โดยตรง
+
+**MANDATORY: Personal first, simple, fast, complete.** เป้าหมายคือเว็บใช้คนเดียวที่ใช้งานได้จริงครบ Prototype ไม่ใช่ Enterprise Application. ทุก Phase ต้องส่งมอบฟีเจอร์ที่ใช้งานได้ ไม่สร้าง layer/abstraction/tooling เผื่ออนาคตโดยไม่มี requirement จริง ไม่ยืด Phase เพื่อให้ architecture สมบูรณ์แบบ ถ้าทางเลือกง่ายกว่าถูกต้อง ปลอดภัยและทดสอบได้ ให้เลือกทางนั้นทันที
+
+## สารบัญ
+
+1. [Project Overview](#1-project-overview)
+2. [Scope & Requirements](#2-scope--requirements)
+3. [Functional Specification](#3-functional-specification)
+4. [Financial Business Rules](#4-financial-business-rules)
+5. [Technology Stack](#5-technology-stack)
+6. [System Architecture](#6-system-architecture)
+7. [Firebase Database Design](#7-firebase-database-design)
+8. [Authentication & Security](#8-authentication--security)
+9. [Performance & Firebase Quota](#9-performance--firebase-quota)
+10. [Application Structure](#10-application-structure)
+11. [Design System & UX/UI](#11-design-system--uxui)
+12. [Coding Standards](#12-coding-standards)
+13. [Data Management](#13-data-management)
+14. [Testing & Quality Assurance](#14-testing--quality-assurance)
+15. [Deployment & Operations](#15-deployment--operations)
+16. [Development Roadmap](#16-development-roadmap)
+
+## 1. Project Overview
+
+### 1.1 Background & objectives
+
+My Money ใช้บันทึกรับจ่าย เข้าใจเงินที่ใช้จริง รู้ภาระที่ยังต้องจ่าย และคาดการณ์เงินเหลือในอนาคต จากคอมพิวเตอร์และมือถือ ไม่ใช่ระบบบัญชีธุรกิจหรือระบบกระทบยอดธนาคาร
+
+### 1.2 Product principles
+
+- ใช้คนเดียว สร้างบัญชีเจ้าของผ่าน Firebase Console ไม่มี Register/Roles
+- ใช้ง่ายเป็นหลัก รายละเอียดขั้นสูงเปิดดูตามต้องการ
+- เงินจริงและเงินคาดการณ์แยกกัน ไม่คิดซ้ำ ไม่สูญประวัติ
+- Master/config ปรับผ่าน UI ได้ ไม่ hardcode หมวดหรือค่าการเงินของเจ้าของ
+- Static web + managed Firebase เท่านั้น ไม่มี custom backend
+- ใช้ Spark Plan; ไม่ upgrade billing โดยอัตโนมัติ
+- พัฒนา vertical slice แบบเรียบง่าย และรักษาเอกสารนี้เป็น Single Source of Truth
+
+### 1.3 Prototype reference
+
+Prototype v0.6 ผ่าน 17 browser scenarios ที่ 1440, 390, 320px (51 checks) เป็น regression reference ไม่ใช่ผลทดสอบ Production. รักษา interaction, layout, financial intent; ตัด demo login/reset/loading simulator และวันที่จำลองออกในระบบจริง. ถ้า business behavior ขัดกัน ให้ยึดความถูกต้องตามข้อ 4 และบันทึกการตัดสินใจในไฟล์นี้ ไม่เปลี่ยนเงียบ ๆ
+
+### 1.4 Terminology
+
+| Term | Meaning |
+|---|---|
+| Transaction | รายการจริงหรือรอดำเนินการในสมุดรายการ |
+| Plan | แผนรับ/จ่ายที่สร้างภาระตามกำหนด |
+| Occurrence | รอบหนึ่งของแผน เช่น ค่าไฟเดือนนี้ |
+| Statement | ใบแจ้งยอดหนึ่งรอบบัตร |
+| Actual | settled ที่วันจริงไม่เกินวันนี้ |
+| Cash flow | เงินเข้าออกจริง ไม่ใช่มูลค่าซื้อผ่านบัตร |
+| Forecast | รายรับคาดการณ์ลบเงินออกคาดการณ์ ไม่ใช่ยอดบัญชีธนาคาร |
+
+## 2. Scope & Requirements
+
+### 2.1 In scope
+
+Login/logout; Dashboard; Transactions; Planning; Reports; Settings ครบ v0.6; persistent Firestore data; master/config; CSV export; minimal import ข้อมูล Excel เดิม; JSON backup/restore; GitHub Pages deployment. Import/backup เป็นงาน Production ที่ตกลงไว้ ไม่สร้าง ETL หรือ backup service
+
+### 2.2 Out of scope
+
+Custom API, server runtime, SSR, Cloud Functions, multi-user/roles, double-entry accounting, bank sync, investment, AI, OCR, multi-currency, background jobs, push notification, native app, offline-first editing, generic plugin system, analytics platform. ไม่สร้างบัญชีธนาคารหลายบัญชีหรือระบบ reconciliation รายบัญชีเพิ่มเติม
+
+### 2.3 Requirements & acceptance
+
+| ID | Requirement | Acceptance |
+|---|---|---|
+| FR-01 | Owner authentication | unauthenticated/UID อื่นเข้าข้อมูลไม่ได้ |
+| FR-02 | Ledger CRUD + filters + repeat | บันทึกและเปิดได้หลัง refresh |
+| FR-03 | Plans, installments, card reconciliation | จ่ายเต็ม/บางส่วน แก้ย้อนหลัง ไม่ซ้ำ |
+| FR-04 | Forecast/simulation | เปลี่ยนแผนแล้วคำนวณใหม่; simulation ไม่ write |
+| FR-05 | Reports/export | cash totals ตรงกันเมื่อช่วงเวลาเดียวกัน |
+| FR-06 | Config/master/import/backup | ปรับได้โดยไม่แก้ source |
+| NFR-01 | Responsive | 320/390/768/1024/1440px ไม่ overflow ทั้งหน้า |
+| NFR-02 | Performance | โหลดเฉพาะข้อมูลจำเป็น; cache reuse |
+| NFR-03 | Reliability | error/retry ชัดเจน; ไม่แสดงสำเร็จก่อน commit |
+| NFR-04 | Maintainable | strict TS, pure financial logic, targeted tests |
+| NFR-05 | Free tier | normal use อยู่ใน Spark; วัด quota จริง |
+
+รองรับ Chrome/Edge/Firefox/Safari รุ่นปัจจุบัน, desktop/mobile, keyboard/touch, ภาษาไทย ปี ค.ศ. ไม่ใส่ข้อมูลจริงใน source/bundle
+
+## 3. Functional Specification
+
+### 3.1 Authentication
+
+Email/password login, logout, password reset ผ่าน Firebase, auth loading state, protected routes, browser session persistence เป็น default. ไม่มี register/social login; ไม่เก็บ credential เอง
+
+### 3.2 Dashboard
+
+- เดือนปัจจุบัน; เงินเหลือสิ้นเดือนตามคาดการณ์และเป้าหมายเงินเหลือขั้นต่ำ
+- รายรับจริง, เงินออกจริง, ยอดยังต้องจ่าย, เกินกำหนด
+- รายการที่ต้องจัดการ, กำหนดผ่อนครบ, quick add รับ/จ่าย
+- Forecast 6/12 เดือน เลือกดูรายละเอียดเดือน, รายการล่าสุดของเดือนปัจจุบัน
+- ลิงก์ไป Planning/Transactions; แยก actual จาก forecast ชัดเจน
+
+### 3.3 Transactions
+
+- CRUD รายรับ/รายจ่าย, จำนวนเงิน, วันที่, ชื่อ, หมวด/หมวดย่อย, วิธีชำระ, สถานะ, หมายเหตุ
+- วันปัจจุบันและ settled เป็น default; วันที่อนาคตเป็น pending; ซื้อบัตรต้องเลือกบัตร
+- Search/filter ประเภท/สถานะ/หมวด/ช่วงเวลา; preset เดือนนี้/เดือนก่อน/custom, reset; คำนวณผลจากข้อมูลช่วงที่โหลดครบ
+- Quick Repeat สูงสุด 12 รายการต่อประเภทจาก actual history ที่ไม่ผูกแผน/ไม่ใช่เงินกู้และ master ยังใช้ได้; กรอกเดิมโดยไม่ copy ID/link/note หรือ save ทันที
+- Smart Category Suggestion normalize ชื่อ ตัวพิมพ์/Unicode/ช่องว่าง; ผู้ใช้ยืนยัน ไม่ auto overwrite
+- Plan matching เสนอจากชื่อ/หมวด/ยอด/ช่วงเวลา; เลือกยืนยันเอง; บิลประมาณการเลือกปรับยอดจริงหรือจ่ายบางส่วน
+- Edit/delete linked transaction คำนวณ outstanding/report ใหม่ ไม่สร้างรายการซ้ำ
+
+### 3.4 Planning
+
+| View | Behavior |
+|---|---|
+| กำหนดจ่าย | เลือกเดือน; ยอดกำหนด/จ่ายแล้ว/ยังต้องจ่าย; เกินกำหนดก่อน; สรุปตามประเภท; paid group พับได้ |
+| แผนทั้งหมด | recurring/once/installment; filter ประเภท/สถานะ; next due, remaining, progress |
+| ใบแจ้งยอดบัตร | แยกตามบัตร; estimate ก่อนยืนยัน; statement CRUD/reconciliation; เลือกงวดที่รวม |
+
+รองรับ recurring, one-time, debt/installment; 0%, fixed payment, flat rate, reducing balance, custom schedule; down payment, prior paid count, สูงสุด 60 งวดตาม Prototype. Full/partial payment, link existing or create one, reschedule cash preparation โดยไม่เปลี่ยน contractual due, finalize estimated bill, pause/cancel ตาม effective date. Simulation เปรียบเทียบก่อน/หลัง จำนวนเดือนติดลบ/ต่ำกว่าเป้า; save plan เมื่อผู้ใช้ยืนยันเท่านั้น
+
+### 3.5 Reports
+
+Cash summary, pending แยก, expense by category ไม่ double count บัตร, monthly cash flow, month comparison เมื่อมีข้อมูล, รายละเอียด principal/interest/fee/recurring/planned vs actual พับได้. CSV export ตามช่วงที่เลือก. ไม่สร้าง BI เพิ่ม
+
+### 3.6 Settings
+
+Category/subcategory, icon/color/order/archive; payment methods/cards (provider, limit optional, cycle/pay day); income assumptions, one-time expected income; living/category budgets, single minimum remaining target, optional opening cash; import/backup/restore อยู่ Settings ไม่เพิ่มเมนู
+
+## 4. Financial Business Rules
+
+### 4.1 Money & dates
+
+เงินเก็บ integer satang (1230.50 บาท = 123050), safe integer, transaction amount > 0; fee/down ฯลฯ เป็น 0 ได้; null คือไม่ทราบ. Parse decimal string เข้มงวด ไม่สะสม floating point; เศษสตางค์อยู่ท้ายงวด. Interest rate เก็บ percent × 10000 เป็น integer. Dates YYYY-MM-DD, month YYYY-MM, วันนี้จาก Asia/Bangkok; inject clock ใน tests; audit fields เป็น server Timestamp. Clamp วันสิ้นเดือนจาก anchor เดิม ไม่ drift หลัง ก.พ. ไม่ใช้ demoToday หรือ ID หมวดตัวอย่างใน production
+
+### 4.2 Cash semantics & pending
+
+```text
+actual = non-deleted, settled, date <= today
+actualEarned = sum(actual income excluding loanProceeds)
+cashIn = sum(all actual income)
+cashOut = sum(actual expense excluding cardPurchase)
+cashNet = cashIn - cashOut
+```
+
+เงินกู้เป็น financing ไม่ใช่รายได้หาได้; ซื้อบัตรนับ consumption วันที่ซื้อ แต่ cashOut ตอนจ่ายบัตร. Pending ไม่ใช่ actual; pending ที่ไม่มี link สร้าง virtual occurrence หนึ่งรายการ; ที่ผูกแผนใช้ occurrence เดิม. เปลี่ยน settled/delete แล้วเอา pending เดิมออก. เสนอ match pending income กับ assumptions หากอาจซ้ำ; ห้ามจับคู่เอง
+
+### 4.3 Occurrence & settlement
+
+Stable key: recurring planId:originalDate; installment planId:ordinal (1-based); once planId; income role:month; statement cardId:billingMonth; pending pending:transactionId. ไม่เปลี่ยน key เมื่อ reschedule. Prior paid installments เป็น historical ไม่สร้าง cash history ปลอม
+
+```text
+amount = adjustedAmount ?? originalAmount
+paid = historical ? amount : valid linked actual payments + cardAllocated
+remaining = max(0, amount - paid)
+cashRemaining = cancelled or coveredByStatement ? 0 : remaining
+overdue = originalDue < today and cashRemaining > 0 and expense
+```
+
+Full/partial: validate remaining; fixed plan ห้าม overpay; estimated bill finalize เก็บ originalAmount และ actual amount; partial ไม่เปลี่ยนยอดเต็ม. เลือก link เดิมหรือสร้าง transaction เดียว; pending ที่ถูกแทนที่ปิด/soft delete atomic. Card components จัดสรรตามลำดับที่ยืนยัน, แล้ว fees, purchases, opening balance; ไม่จ่าย covered occurrence แยกซ้ำ
+
+### 4.4 Recurring & installments
+
+Recurring generate ใน memory จาก start/interval/end/status effective date, ไม่เขียนงวดล่วงหน้าทุกเดือน. เก็บ adjustment เฉพาะเมื่อเปลี่ยนจริงหรือ preserve history. แผนที่มีการจ่าย/cover แล้วล็อก ID, ordinal, original due, category/method ของงวด; แก้อนาคตโดยแบ่ง effective plan หรือเก็บ original snapshot
+
+Zero: principal หลัง down / count; fixed: ยอดงวดที่ทราบ, principal null ได้; flat: ดอกเบี้ยบนต้นเดิมตามระยะ; reducing: คำนวณบนต้นคงเหลือและแปลง rate ตาม period; custom: date เรียงลำดับ, principal+interest+fee=amount เมื่อทราบส่วนแยก. ใช้ตารางจริงเมื่อมี; แสดง estimated/confirmed. ไม่ตีความส่วนที่ไม่ทราบเป็นดอกเบี้ยทั้งหมด
+
+### 4.5 Credit card
+
+- Cut date inclusive; ซื้อหลัง cut เข้ารอบเดือนถัดไป. payment day <= cut day จ่ายเดือนถัดจากเดือนตัดรอบ; clamp ปลายเดือน
+- Persist cardId, billingMonth (เดือนตัดรอบ), cardDue ณ วันที่ซื้อ; config ใหม่ไม่ย้ายรอบเก่า
+- กลุ่มซื้อ cardId+billingMonth สร้าง provisional statement ใน memory หากไม่มี confirmed statement; แผนบนบัตรแยกจน confirm coverage, ไม่รวมยอดเดียวกันซ้ำ
+- Confirm statement = covered occurrence amounts + other purchases (รวมยอดซื้อที่บันทึกแล้ว) + fees + opening balance. Purchases >= recorded purchases. covered ID ห้ามซ้ำข้ามใบ
+- ถ้ายกยอดจากใบเดิม ระบุ sourceStatementId+amount, ลด outstanding ของใบเดิมตามยอดโอนโดยไม่สร้าง cash payment ปลอม; external opening ระบุแยก; ไม่บวก rollover ซ้ำ
+- Minimum payment เป็น reference ไม่ถือว่าจ่ายครบ; payment ลด outstanding ตามจริง
+- แก้/ลบยอดซื้อในรอบยืนยันแล้วแจ้งให้ตรวจใบแจ้งยอด; ไม่แก้ statement จริงเงียบ ๆ; block purchases เกินยอดยืนยัน. เตือนถ้าอาจซ้ำกับแผนบนบัตร
+
+### 4.6 Budget & Forecast
+
+Living budget คือเงินสด/โอน/เดบิตทั่วไป ไม่รวมแผนแยก. Category limits sum <= living; คำนวณงบเหลือต่อหมวดจาก actual+pending ordinary; ส่วนไม่กำหนดหมวดหักจาก living remainder, clamp >=0. แผน/statement ไม่หักจาก living ซ้ำ
+
+```text
+forecastIncome = actualEarned + outstanding expected income
+forecastOut = actual cashOut + outstanding scheduled cash + remaining living budget
+forecastRemaining = forecastIncome - forecastOut
+runningCash = optionalOpeningCash + cumulative(forecastRemaining + financing)
+```
+
+Overdue unpaid carry ไปเดือนปัจจุบันตาม effective due; ไม่ carry income assumption เก่าที่ไม่ยืนยันอัตโนมัติ ยกเว้น pending ที่ผู้ใช้บันทึก. เป้าหมายเดียว. Simulation เพิ่มงวดและดาวน์ใน memory ไม่ write. Milestones ใช้ชุด occurrence เดียวกัน
+
+### 4.7 Reports, edit & delete
+
+Consumption แยกจาก cash flow. เงินต้นหนี้ไม่ใช่ consumption; ดอกเบี้ย/ค่าธรรมเนียมที่ทราบแยก, unknown แสดงแยก; ยอดซื้อที่ไม่ได้บันทึกใน statement รับรู้ตามยอดที่จ่ายและจัดสรรได้ ไม่บวกยอดซื้อที่บันทึกไว้ซ้ำ. Allocation ใช้ cumulative rounding ตาม date+createdAt+ID deterministic. Soft delete transaction; archive master รักษา ID/ชื่อ; cancel/pause plan รักษาประวัติ. ลบ linked payment ต้อง reopen balance; finalized estimate คงยอดจริงจนผู้ใช้เลือกปรับกลับ. Statement มี payment/rollover ห้ามลบหรือแก้ให้ reference ผิด
+
+### 4.8 Regression examples
+
+| Input | Expected |
+|---|---|
+| estimated bill 1150, actual 1230, finalize | paid 1230, remaining 0 |
+| bill 1150, partial 300 | remaining 850, cashOut 300 |
+| card purchase 3300, confirm 3300, pay 3300 | forecast 3300, consumption 3300, cashOut ตอนจ่าย 3300 ไม่ใช่ 6600 |
+| rollover unpaid 1000 to next statement | aggregate outstanding เพิ่ม 0 |
+| pending 500 -> settled | pending -500, actual +500, ไม่ซ้ำ |
+| loan proceeds 10000 | cashIn +10000, actualEarned +0 |
+| split 100/3 | 33.33, 33.33, 33.34 |
+| anchor 31 Jan | 28/29 Feb, 31 Mar |
+
+Prototype fixture ณ 2026-06-26: actualEarned 43,950 บาท, cashOut 20,814.50 บาท, forecastRemaining 12,484 บาท; ใช้ทดสอบ parity ด้วยข้อมูลสมมติเดิม ไม่ใช่เงินจริง. เพิ่ม rollover/date/concurrency fixtures แยก
+
+## 5. Technology Stack
+
+### 5.1 Selected stack
+
+| Layer | Choice |
+|---|---|
+| Language | TypeScript strict |
+| Frontend | React + Vite react-ts |
+| Routing | React Router HashRouter |
+| CSS | Tailwind CSS v4 Vite plugin + CSS variables |
+| Font | Google Noto Sans Thai via Fontsource variable package (self-host) |
+| Server state | TanStack Query |
+| UI state | React hooks/context |
+| Database | Cloud Firestore Standard Edition |
+| Auth | Firebase email/password |
+| Data validation | Zod |
+| Icon | lucide-react |
+| Tests | Vitest + Playwright |
+| Tooling | npm, template ESLint, Git, GitHub Actions |
+| Hosting | GitHub Pages |
+
+React/Vite เหมาะกับ SPA ไม่มี Server. เลือก Node.js 24 LTS เป็น baseline; Vite docs ระบุ minimum 20.19+/22.12+ ณ วันตรวจสอบ. ติดตั้ง stable packages ครั้งแรกแล้ว commit package-lock.json; CI npm ci. ไม่เพิ่ม Redux, Next.js, ORM, DI container, generic UI framework, chart/date/form library จนมีเหตุผล. ใช้ SVG/HTML controls ก่อน. XLSX parser/Firebase CLI ติดตั้งเมื่อถึง phase ที่ใช้
+
+### 5.2 Boundaries
+
+Firebase imports ใน lib/firebase และ feature repositories; Query hooks ใน feature; validation ที่ boundaries. Tailwind utilities สำหรับ layout, tokens/custom styles สำหรับ shared UI. ไม่สร้าง framework ภายในโปรเจค
+
+## 6. System Architecture
+
+### 6.1 Overview
+
+```text
+Git push -> GitHub Actions -> Vite dist -> GitHub Pages
+                                             |
+                                        React SPA
+                                             |
+                     UI -> feature hooks -> pure finance logic
+                               |
+                         repositories / validation
+                               |
+                        Firebase modular SDK
+                          /             \\
+                   Firebase Auth     Cloud Firestore
+```
+
+### 6.2 Data flow & responsibilities
+
+UI แสดง view model และ intent; hooks คุม query/mutation; pure functions คำนวณ; repository typed functions เรียก SDK; Zod parse unknown. Read หลัง auth ready, cache lookup, query, validate, derive. Write validate, check preconditions, atomic commit เมื่อจำเป็น, await acknowledgement, update cache เฉพาะ scope. Error ชัดเจน permission/network/quota/validation/conflict; ไม่ log financial payload. No custom backend or API routes
+
+### 6.3 Concurrent changes & offline
+
+คนเดียวอาจเปิดหลายเครื่อง/tab. ป้องกัน stale writes ด้วย revision/transaction guard ที่เอกสารเกี่ยวข้อง; stable mutation IDs และ disable double submit. Offline ให้แสดง stale/read-only และ retry เมื่อ online ไม่ทำ offline sync engine. Local config ใช้ .env.local, CI variables; ไม่ใช้ admin SDK หรือ service account
+
+## 7. Firebase Database Design
+
+### 7.1 Collection structure
+
+```text
+users/{uid}                         profile
+  masters/categories                small singleton
+  masters/paymentMethods            small singleton (incl. cards)
+  configs/preferences               small singleton
+  configs/finance                   current/default assumptions
+  monthlyConfigs/{YYYY-MM}          optional history/overrides
+  transactions/{id}                 canonical ledger
+  plans/{id}                        recurring/once/installment
+  statements/{cardId:billingMonth}   confirmed statement
+  adjustments/{occurrenceId}         sparse overrides/guards
+```
+
+One DB, owner path; master/config รวมกลุ่มเล็กเพื่อลด reads; one doc per transaction/plan/statement; embed schedule <=60 rows. ไม่เก็บทุก transaction ใน doc เดียว. Occurrences, provisional statements, forecast, summaries derived ใน browser. ไม่มี payments collection ซ้ำ transaction. Max Firestore document 1 MiB; target master/config <64 KiB, plan <128 KiB. Split only when measured
+
+### 7.2 Common fields
+
+| Field | Contract |
+|---|---|
+| id | document ID, auto-ID/UUID; stable deterministic for statements/adjustments |
+| schemaVersion | integer 1 |
+| createdAt / updatedAt | server Timestamp |
+| revision | monotonic int for contested writes |
+| deletedAt | Timestamp or null for transactions |
+| date / month | ISO date/month |
+| amountMinor / *Minor | integer satang, null only unknown |
+| references | stable string IDs; no PII in IDs |
+
+Read ID from path; serialize only fields needed. Validate every query field present, even null. No slash in deterministic keys. Audit fields omitted from examples below but required for writes
+
+### 7.3 Master & config schema
+
+| Document | Fields |
+|---|---|
+| users/{uid} | displayName, schemaVersion, audit fields |
+| masters/categories | items [{id,name,type:income/expense,purpose?:salary/extra/credit/other,icon,color,sortOrder,archived,children:[{id,name,sortOrder,archived}]}] |
+| masters/paymentMethods | items [{id,name,kind:cash/bank/debit/credit/paylater/other,provider,color,sortOrder,archived,card?:{limitMinor,cutDay,payDay}}] |
+| configs/preferences | locale,currency,timezone,forecastMonths:6/12 |
+| configs/finance | effectiveMonth,salaryMinor,salaryDay,salaryCategoryId,extraMinor,extraDay,extraCategoryId,additions:[{id,date,name,amountMinor,categoryId}],livingMinor,otherMinor,targetMinor,categoryBudgets:map,openingCashMinor,openingMonth |
+| monthlyConfigs/{month} | finance snapshot/override with month, schemaVersion, audit |
+
+Semantic roles map to IDs configurable; do not rely on fixed seed names. Archive referenced master instead of delete; choose replacement for required role. Card day 1..31, limit optional; no card number/CVV. Finance config effective from selected month; preserve earlier assumptions through snapshots when changing, not materialize every future month. Unknown historic assumptions remain unknown, not silently default to new values
+
+### 7.4 Transaction schema
+
+```ts
+type Transaction = {
+  id: string
+  schemaVersion: 1
+  date: string
+  month: string
+  title: string
+  type: 'income' | 'expense'
+  amountMinor: number
+  status: 'settled' | 'pending'
+  categoryId: string
+  subcategoryId: string | null
+  paymentMethodId: string | null
+  treatment: 'ordinary' | 'cardPurchase' | 'loanProceeds'
+  cardId: string | null
+  billingMonth: string | null
+  cardDue: string | null
+  occurrenceId: string | null
+  planId: string | null
+  statementId: string | null
+  planningRelevant: boolean
+  note: string
+  importKey: string | null
+  deletedAt: Timestamp | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+  revision: number
+}
+```
+
+month derive date; planningRelevant = not deleted and (pending or occurrenceId exists or cardPurchase). planId/statementId reference linked payment; cardPurchase uses cardId/billingMonth. One occurrence per payment transaction, split if needed; no duplicate payment records. Example: date 2026-12-09, month 2026-12, title กาแฟ, type expense, amountMinor 6500, status settled, treatment ordinary, categoryId food, planningRelevant false; non-applicable fields null
+
+### 7.5 Plan schema
+
+```ts
+type Plan = {
+  id: string
+  schemaVersion: 1
+  kind: 'recurring' | 'installment' | 'once'
+  name: string
+  categoryId: string
+  subcategoryId: string | null
+  methodId: string | null
+  provider: string
+  note: string
+  status: 'active' | 'paused' | 'complete' | 'cancelled'
+  inactiveFrom: string | null
+  terms: RecurringTerms | OnceTerms | InstallmentTerms
+  createdAt: Timestamp
+  updatedAt: Timestamp
+  revision: number
+}
+type RecurringTerms = {
+  startDate: string; endDate: string | null; intervalMonths: number
+  amountMinor: number; estimated: boolean
+}
+type OnceTerms = { dueDate: string; amountMinor: number; estimated: boolean }
+type InstallmentTerms = {
+  debtType: string
+  mode: 'zero' | 'fixed' | 'flat' | 'reducing' | 'custom'
+  principalMinor: number | null; downMinor: number
+  rateScaled: number | null; ratePeriod: 'year' | 'month' | null
+  explicitFeeMinor: number | null
+  priorPaidCount: number
+  confidence: 'confirmed' | 'estimated'
+  rows: Array<{
+    ordinal: number; dueDate: string; amountMinor: number
+    principalMinor: number | null; interestMinor: number | null; feeMinor: number | null
+  }>
+}
+```
+
+Use discriminated union (kind matches terms). card resolved from methodId. Preserve covered schedule snapshot in statement. Income/other config generates virtual recurring by role/month; no monthly plan writes. Recurring example: startDate 2026-12-31, intervalMonths 1, amountMinor 69000, endDate null, estimated false
+
+### 7.6 Statement & adjustment schema
+
+```ts
+type Statement = {
+  id: string
+  schemaVersion: 1
+  cardId: string
+  billingMonth: string
+  dueDate: string
+  purchasesMinor: number
+  feesMinor: number
+  openingBalanceMinor: number
+  carriedFrom: Array<{statementId: string; amountMinor: number}>
+  minimumMinor: number | null
+  plannedPaymentMinor: number | null
+  covered: Array<{occurrenceId: string; amountMinor: number}>
+  note: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+  revision: number
+}
+type OccurrenceAdjustment = {
+  occurrenceId: string
+  ownerId: string | null
+  originalDueDate: string
+  originalAmountMinor: number
+  amountMinor: number | null
+  rescheduledDate: string | null
+  finalized: boolean
+  cancelled: boolean
+  schemaVersion: 1
+  createdAt: Timestamp
+  updatedAt: Timestamp
+  revision: number
+}
+```
+
+Statement key cardId:billingMonth. OpeningBalance includes carriedFrom + external opening; carriedFrom attribution only, not added again. Derive reverse rollover from statements; verify <= source remaining, no cycles. Planned/minimum not actual. Covered amounts snapshot; edit underlying terms only with explicit reconciliation. Adjustment key stable on reschedule. Card-cycle guard may use adjustment key card-guard:cardId:billingMonth with ownerId=cardId, originalDueDate=cardDue, originalAmountMinor=0, no financial override; exclude guard keys from occurrence calculation
+
+### 7.7 Access patterns & indexes
+
+| Query | Filter/order | Strategy |
+|---|---|---|
+| Bootstrap | profile + 2 masters + 2 configs | 5 direct reads |
+| Month transactions | deletedAt null, month M, date desc | cache per month, cursor 100–200 |
+| Custom range/reports | selected months + exact date client filter | reuse complete monthly caches |
+| Planning inputs | planningRelevant true, document ID order | only linked/pending/card entries, cursor 200 |
+| Plans/statements/adjustments | small collections, ID order | include unresolved history; cache |
+| History suggestions | current/recent loaded actuals | optional previous month on demand |
+| Backup | all owner collections, cursor | explicit action only |
+
+Initial composite index transactions(deletedAt ASC,month ASC,date DESC), stable document ID tiebreak. Add only indexes required by actual queries. Exempt unqueried note/rows/items/covered/carriedFrom/categoryBudgets when appropriate. No offset, no per-row queries. Cursor until complete for totals, no silent truncation
+
+### 7.8 Derived data & read trade-off
+
+No summary documents/counters or generated future occurrence writes initially. Planning-specific history query includes related historical entries for outstanding/partial/card allocation; not ordinary full history. Merge by ID with monthly cache. This deliberately simple design grows with planning/card history, not constant reads; measure 1/3/5-year representative data. If normal-use budget exceeded, narrow scope with verified closed-period checkpoints or immutable closed-statement snapshots only then; edits/reopening invalidate checkpoint. Never cut history by arbitrary date and understate debt. No speculative optimization pipeline
+
+### 7.9 Atomic writes & consistency
+
+Ordinary transaction one set/update; soft delete update flags. Link/finalize/pay/confirm statement uses transaction for payment + adjustment + guard revision + close replaced pending where necessary. Validate covered IDs, recorded purchases, rollover and available remaining. Simple master/config changes update singleton; historical snapshot in same atomic change if needed. Import bounded batches with deterministic IDs
+
+Web transaction reads document refs, not arbitrary query inside transaction. For cross-document sums, read guard revision, load related query outside transaction, then re-read guard in transaction and require unchanged revision before writes. Every mutation affecting that scope increments same guard atomically; use plan doc or sparse adjustment for occurrence, cycle guard for card purchases and statements before/after confirmation. Mutations touching two scopes update both guards. If conflict, refetch and retry explicitly, no stale aggregate reuse. This protects cooperating app clients, not malicious owner writes (see §8). No distributed lock service
+
+### 7.10 Initialization & migration
+
+Seed only editable default categories/methods/config with zero/null monetary values; no demo/real transactions. Create only missing docs idempotently after owner login. schemaVersion 1 on profile/data; explicit versioned migration with backup before, validate afterwards, retry safe. No migration framework in MVP
+
+## 8. Authentication & Security
+
+### 8.1 Owner access
+
+Firebase Spark project; enable Email/Password, manually create owner; Firestore Standard production mode, choose region after verifying availability/latency. AuthProvider observes onAuthStateChanged; protected routes wait for ready; reject non-owner UID. Owner UID allowlist in Firestore Rules (not just React). No public sign-up UI. Reset via SDK, generic error. Session default browser session, optional remember me only trusted device
+
+### 8.2 Minimal Firestore rules
+
+Deploy these semantics using Rules v2: match /databases/{database}/documents, then match /users/{uid}/{document=**}; allow read/write only when request.auth is non-null, request.auth.uid equals uid, and uid equals the single owner UID configured in the deployed rules. All other paths default deny. Recursive wildcard covers owner root and descendants. Do not deploy test-mode or allow any authenticated user. No cross-document rule lookups, role checks or complex financial rule engine. Verify owner, unauthenticated and other UID in Emulator before real writes
+
+Business validation remains client-side with Zod; rules are authorization boundary, not React. An authorized owner bypassing app can write invalid data; accepted personal-use trade-off, mitigate via validation, backups and tests
+
+### 8.3 Public configuration & sensitive data
+
+Firebase web configuration is public client metadata, not admin credential. VITE_ values appear in bundle. Never place real passwords, service-account JSON, tokens, Excel, backups or actual finance data in repo/public/dist. HTTPS and authorized domains; key restrictions only if compatible with SDK, not replacement for rules. React escapes text, no untrusted HTML; CSV formula protection
+
+Financial cache memory-only default (Firestore memory cache + QueryClient), no localStorage/IndexedDB persistence. Logout: cancel/ignore old queries, clear QueryClient and app state, sign out and full reload to discard SDK memory. Do not log financial payload. Browser session auth separate from financial cache
+
+## 9. Performance & Firebase Quota
+
+### 9.1 Spark limits & objectives
+
+Official Standard free tier checked 2026-12-09: one free DB/project, 50,000 reads/day, 20,000 writes/day, 20,000 deletes/day, storage 1 GiB, outbound 10 GiB/month. Daily reset around midnight Pacific, not midnight Bangkok. Recheck official limits before release. Query cost counts documents, not just HTTP requests; empty queries minimum read; index reads, listener reconnect and rules lookups may add reads; batch does not reduce document writes
+
+**Design target: ≤1,000 reads/day and ≤200 writes/day for normal personal use.** Target not measurement or hard cap. Exceptional import/backup separately. Never auto upgrade Spark
+
+### 9.2 Loading & caching
+
+- Auth ready -> small master/config + current month + planning context for Dashboard. Parallel independent reads; skeleton; no queries before auth
+- One TanStack QueryClient; key includes UID and scope e.g. ['uid', uid, 'transactions', month], ['uid', uid, 'planningInputs']. Reuse across menus. Firestore one-shot getDocs/getDoc; no blanket onSnapshot/polling
+- staleTime master/config 30m, monthly/planning 10m initial; gcTime 60m or session as measured. Turn off automatic refetch on window focus, mount and reconnect when unnecessary. Explicit refresh for cross-device and stale view, show last updated. Retry transient read at most once, never permission/quota/validation; mutation retry off
+- Update cached documents after acknowledged mutation; invalidate only affected month(s), planning/master/config scopes. Do not refetch everything. If scope partial, mark stale; don't compute authoritative totals from partial results
+- stable keys dedup concurrent same queries; overlapping different scopes can still cost duplicate reads first time. Merge ID locally, reuse complete scope; no false savings claims
+- current month page 100–200; finish all needed pages for totals/search. Historical ranges load on demand, show progress/cancel. Suggestions use cached current/recent month; no query per keystroke
+- Forecast 6/12 computed from loaded plans/pending/cards, no prefetch empty future transaction months. No N+1 by category/row/occurrence. Memoization only when needed
+
+### 9.3 Example budget
+
+| Activity | Estimated document reads/writes |
+|---|---|
+| Cold open | 5 bootstrap + 150 current tx + 250 planning tx + 40 other docs = 445 reads plus query overhead |
+| Navigate 5 menus same session | 0 added if complete cache; historical report loads chosen month |
+| Save ordinary | 1 write, no full list reload |
+| Linked payment | ~2–6 writes incl guard, relevant validation reads |
+| Previous-month report | ~150 reads when uncached |
+| 10 ordinary + 3 linked saves | ~16–28 writes excluding retries |
+| Import/backup | explicit exception, measure separately |
+
+Two cold starts plus reports may exceed target; no guarantee. Measure before optimizing. Use actual document count/Network + Console Usage; planning history trade-off §7.8. Correct financial totals more important than artificial quota cutoffs
+
+### 9.4 Frontend performance & quota recovery
+
+Lazy route Reports/Settings/import; modular SDK; self-host Noto Sans Thai Thai/Latin variable woff2, font-display swap; no duplicate font CDN. Keep bundles small; no list virtualization unless measured. Usability target warm shell ~2s, cached navigation <300ms (not measured). Use browser Network/Performance and Firebase Console Usage; dev count approximate docs returned without payload logs. resource-exhausted -> clear message, no infinite retries, disable repeated write attempts; refresh after recovery, no billing change
+
+## 10. Application Structure
+
+### 10.1 Feature-based folders
+
+```text
+my-money/
+  .github/workflows/deploy.yml
+  public/                    # public assets only
+  src/
+    app/                     # router, providers, shell
+    components/              # shared UI
+    features/
+      auth/
+      dashboard/
+      transactions/
+      planning/
+      reports/
+      settings/
+    lib/
+      firebase.ts
+      queryClient.ts
+      money.ts
+      dates.ts
+      errors.ts
+      finance/               # shared pure domain functions
+    styles/index.css
+    types/                   # only shared types when needed
+    main.tsx
+  tests/                     # e2e; unit colocated *.test.ts
+  firestore.rules
+  firestore.indexes.json
+  firebase.json
+  vite.config.ts
+  package.json
+  package-lock.json
+  prototype.html
+  SYSTEM_DESIGN.md
+```
+
+### 10.2 Organization
+
+Create only folders actually used. Feature page/components/hooks/repository/schema when needed. Shared money/forecast across Dashboard/Planning/Reports in lib/finance. Routes /login, /, /transactions, /planning, /reports, /settings under HashRouter. Shared protected layout. No generic repository class, nested Clean Architecture layers, DI or circular barrels. Choose relative imports or one alias consistently
+
+## 11. Design System & UX/UI
+
+### 11.1 Tokens
+
+Prototype v0.6 theme: primary #4B47C7, dark #39339D, sidebar #20204A, text #202344, positive #076C50, expense #A8274B, surface #FFFFFF, border #E4E7F3, soft indigo #F3F0FF. Shared CSS variables. Noto Sans Thai. Hierarchy page/section/body/secondary. Card radius16px, control11px; desktop gap16/pad18; mobile gap11/pad12; input min46px; touch action min44px. Verify contrast and use labels not color alone
+
+### 11.2 Layout & navigation
+
+Desktop sidebar/topbar, mobile bottom nav + add action; Reports accessible via Settings per Prototype. Shared page header/summary cards/action hierarchy. Desktop planning two columns, mobile compact summary and outstanding first. Tables -> stacked rows on small screens, horizontal scroll only for necessary tables. Keep each page appropriate to purpose
+
+### 11.3 Shared controls & states
+
+Searchable dropdown/autocomplete Thai/English, arrow/Enter/Escape, focus restore, empty state, ARIA and overlay positioning. Date/month picker Thai Gregorian year, min/max, keyboard/manual, real today. Native controls where suitable; shared component once. Form progressive disclosure, validation close to field, double-submit disabled, destructive confirm. Loading/empty/error distinct, toast only after successful commit. Chart accessible textual summary, negative values and target visible. Keyboard focus, reduced motion, touch QA
+
+## 12. Coding Standards
+
+### 12.1 General
+
+TypeScript strict, camelCase/PascalCase, consistent filenames; avoid any and unjustified non-null assertions. Zod parse unknown DB/import/form data; explicit nullable. Pure finance functions take input + today/config, never read UI or SDK. One money/date helper. React hooks rules; controlled fields as needed; no derived state duplication. Keep functions clear, no arbitrary line limit
+
+### 12.2 Data access
+
+Typed functions e.g. listTransactionsForMonth(uid,month,cursor), saveTransaction, loadPlanningInputs. Query logic outside render; one cache; errors normalized. Validate before write; atomic only when required; prevent async race/duplicate submit. No writing generated occurrences via effects. Source control rules/indexes. No admin SDK
+
+### 12.3 Developer / AI agent rules
+
+Read relevant sections and prototype first. Change only necessary files, use smallest correct solution. No abstractions/dependencies for hypothetical requirements; refactor only clear duplication or measured issues. No mock framework, generic enterprise logging or extra Markdown docs. Lint/typecheck/test/build per phase. Record material behavior decisions here, not silently change formula. Definition of Done: usable feature, valid input/errors, persistent data, responsive, targeted regression tests, no unnecessary reads/writes and no critical bug. Don't wait for perfection to proceed
+
+## 13. Data Management
+
+### 13.1 Setup & configuration
+
+Idempotent default master/config after owner login, editable, no actual/demo transactions. Archive keeps references; effective month config preserves history; distinguish initial loading from empty state
+
+### 13.2 Import existing Excel
+
+finance-report.xlsx is private local source. Sheet 08_รายการจริง is transaction candidate; 01_สรุปรายเดือน reconciliation only, not duplicate actual; 07_ทริป review separately, import only nonduplicate transactions. Inspect headers/date formats/Thai Buddhist year/currency/status/category/card/link before import. Unknown values require review, not guessing. Future dates as pending when confirmed
+
+MVP CSV converted from Excel acceptable; add one XLSX library only if necessary. Preview mapping/invalid/skipped/duplicates/totals, confirmation. Deterministic import key from stable source sheet/row identity + normalized values; exact reimport skip; ambiguous match review. Query keys in chunks; bounded batches ~100–200, partial failure report/idempotent retry. No auto-create plans from names. Backup first
+
+### 13.3 Export & recovery
+
+CSV scoped complete data, UTF-8 BOM if useful for Thai Excel, quote fields and neutralize formula injection, include cash treatment/link/card info. JSON backup owner collection data + schemaVersion + exportedAt; local download, no auth secrets/cloud storage. Restore preview/schema/ref validation, backup current, explicit confirmation, merge-by-ID or restore into empty database, no automatic destructive replace. Batch/progress/retry. Hard purge deliberate only after backup. No automated backup service or separate migration documents
+
+## 14. Testing & Quality Assurance
+
+### 14.1 Lean strategy
+
+Vitest financial pure functions; Playwright Chromium critical journeys + responsive; targeted Safari/mobile touch manual check before release. Firebase Emulator for auth/rules/repository integration; install Java/CLI when needed per emulator requirements. Synthetic data only; no production test writes except deliberate owner smoke with cleanup. No exhaustive snapshots/mock-every-component
+
+### 14.2 Financial & security checks
+
+Money parse/round/safe integer, dates/leap/clamp/cycle, cash semantics, pending settle, recurring/prior paid/cancel, full/partial/edit/delete, card estimate/statement/rollover/partial/no duplicates, concurrent guards, living/forecast/simulation, v0.6 fixture, unknown debt allocation. Rules unauthenticated/other UID deny all reads/writes/list; owner scoped allow; outside path deny
+
+### 14.3 Acceptance journeys
+
+1. Login/logout, protected reload
+2. Quick Repeat draft no automatic save/link
+3. Searchable dropdown/date picker keyboard/touch
+4. Category suggestion explicit confirmation
+5. Actual expense persistence
+6. Actual income
+7. Create recurring bill and pay
+8. Create installment
+9. Partial payment
+10. Pending -> actual, no duplicate forecast
+11. Card purchase -> estimate -> confirmed statement
+12. Pay statement/rollover
+13. Edit/delete linked actual reopens balance
+14. Simulation no write
+15. Cash totals across pages
+16. Layout after edits (320/390/1440 plus tablet sample)
+17. Archived master history preserved/excluded from repeat
+18. Import duplicate prevention, backup restore roundtrip
+19. Rules/error states and measured read/write budget
+
+### 14.4 Release gates
+
+Lint, typecheck, unit, build, E2E critical paths; no known critical financial/security issue. Record actual results/usage in this file at phase completion. Prototype tests don't substitute for React/Firebase tests
+
+## 15. Deployment & Operations
+
+### 15.1 Local bootstrap (PowerShell)
+
+Existing repo D:\Development\Repos\Others\HTML\my-money has prototype.html, private finance-report.xlsx and this document. Do not scaffold into nonempty root and select remove files. Safer create temporary sibling, copy template only after conflict check. Node 24 LTS + npm installed. Commands:
+
+```powershell
+Set-Location 'D:\Development\Repos\Others\HTML\my-money'
+node --version
+npm --version
+git status --short
+
+$stage = Join-Path (Split-Path -Parent (Get-Location).Path) 'my-money-vite-init'
+if (Test-Path $stage) { throw 'Temporary folder already exists.' }
+npm create vite@latest "../my-money-vite-init" -- --template react-ts
+if ($LASTEXITCODE -ne 0) { throw 'Vite scaffold failed.' }
+
+$items = Get-ChildItem -LiteralPath $stage -Force | Where-Object { $_.Name -notin @('.git','node_modules','dist','README.md') }
+$conflicts = $items | Where-Object { Test-Path (Join-Path (Get-Location).Path $_.Name) }
+if ($conflicts) { $conflicts | Select-Object Name; throw 'Existing path conflict; inspect before copying.' }
+$items | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Get-Location).Path -Recurse }
+
+Add-Content .gitignore @'
+
+# Private personal data
+/finance-report.xlsx
+*.xlsx
+*.xls
+*.csv
+*.backup.json
+/backups/
+/.env
+/.env.*
+!/.env.example
+*service-account*.json
+*serviceAccount*.json
+/firebase-debug.log*
+/firestore-debug.log*
+/playwright-report/
+/test-results/
+'@
+git check-ignore finance-report.xlsx
+if ($LASTEXITCODE -ne 0) { throw 'Private Excel file is not ignored.' }
+npm pkg set name=my-money
+npm install
+npm install firebase react-router-dom @tanstack/react-query zod lucide-react @fontsource-variable/noto-sans-thai
+npm install -D tailwindcss @tailwindcss/vite vitest @playwright/test
+npm run dev
+```
+
+If scaffold prompts, choose no experimental options, no automatic install/run, npm. Temp sibling stays outside repository; delete manually only after verifying copy. Skip README to keep one Markdown document. Tailwind plugin + CSS import, font import, router/providers wired in Phase 1; installation alone not configuration. Install Chromium with npx playwright install chromium when starting QA. Firebase CLI/Emulator/import parser when needed. No Firebase login/deploy now. Owner runs commands personally
+
+### 15.2 Firebase setup
+
+Console: Spark project, register web app, Email/Password enabled, manually create owner, copy UID, Firestore Standard production mode; deploy reviewed rules/indexes before actual writes. Authorized domains localhost if needed and username.github.io. .env.local with Firebase Web SDK values, .env.example only placeholders. Environment variable names:
+
+- VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID
+- VITE_FIREBASE_APP_ID, VITE_FIREBASE_MESSAGING_SENDER_ID, VITE_FIREBASE_STORAGE_BUCKET (only needed SDK config fields)
+- VITE_OWNER_UID (routing convenience, real authorization in rules)
+
+No credential values in document. Use Firebase CLI on demand, verify selected project; deploy only firestore:rules,firestore:indexes. Do not enable Hosting/Functions or billing
+
+### 15.3 GitHub Pages
+
+GitHub Free Pages public repo; deployed assets public even when eligible private repo. Never commit private Excel/CSV/backup/credential. Check git check-ignore and git ls-files finance-report.xlsx before push; gitignore doesn't erase tracked history, inspect if ever committed. Repo branch currently master; use actual default branch, don't rename needlessly. Vite base /my-money/ for project site (adjust to real repo); / for user site/root domain. HashRouter #/planning no server rewrites
+
+Settings > Pages > GitHub Actions. Push default branch/workflow_dispatch -> checkout -> setup Node LTS + npm cache -> npm ci -> lint/typecheck/unit/build -> upload only dist -> deploy Pages. Use current official action versions; least permissions contents read/pages write/id-token write, github-pages environment, concurrency group. VITE_ identifiers via Actions variables; no admin credentials. No Excel/prototype/backup copy into public/dist. Verify HTTPS and owner rules. Rollback revert + redeploy, check data schema compatibility. Firebase Usage and browser diagnostics sufficient, no monitoring service
+
+### 15.4 Git standards
+
+Conventional commits feat/fix/refactor/docs/test/chore. Explicit git add paths after privacy review, not blanket git add. Keep prototype freeze intact. Commit package-lock.json. Backup before schema migration, record decisions/results here. No extra README or Markdown report
+
+## 16. Development Roadmap
+
+### 16.1 Mandatory lean delivery policy
+
+**Five phases only. Do not over-engineer or stretch phases.** Work in small vertical slices, usable as soon as possible, complete Prototype features before optional polish. No separate foundation/architecture framework project. No speculative layer, generic library, complex schema engine, test framework, CI platform, long refactor or feature expansion. Reuse standard components and SDKs. Reversible decisions choose simple defaults; only fix blockers for data integrity, security, usability or required behavior. Stop polishing when exit gate passes. Do not invent duration promises; record blockers and actual progress. Every phase ends with a working app, focused tests, lint/build and brief status here. No separate docs
+
+### 16.2 Phase plan
+
+| Phase | Deliverable | Work | Exit gate |
+|---|---|---|---|
+| 1 Foundation + Auth + Masters | Running React shell with real owner login | Vite/Tailwind/font/router, Firebase rules/config/query cache, master/config seed and CRUD | Protected login/logout, master persists, rules reject other UID, build |
+| 2 Transactions | Usable daily ledger | CRUD actual/pending, filters/date/money, month cache, repeat/suggestion, payment/card selection, CSV | Save/edit/delete persist; filter accurate; no keystroke queries |
+| 3 Planning + Cards | Complete obligation workflow | Recurring/once/installment, due/plan/statement tabs, full/partial/link, adjustment/rollover, simulation | No double count; edit reopens; concurrency guards tested |
+| 4 Dashboard + Reports | Integrated financial overview | Shared forecast/budget/cash, milestones, reports, comparison, responsive polish | Fixture parity, all five menus, measured quota, fix observed bottlenecks only |
+| 5 Data + Release | Deployable personal MVP | Minimal import/backup/restore, E2E/rules, GitHub Actions/Pages and user smoke | Critical journeys pass; protected data; quota reasonable; real deployment |
+
+No additional phase required to complete MVP. Import/backup minimal as agreed; CSV import sufficient if Excel conversion works. No out-of-scope features
+
+### 16.3 Implementation tracker
+
+| Phase | Status | Notes |
+|---|---|---|
+| 1 | Not started | Owner bootstrap first |
+| 2 | Not started | |
+| 3 | Not started | |
+| 4 | Not started | |
+| 5 | Not started | |
+
+### 16.4 MVP acceptance & decisions
+
+All five menus working with persistent data, v0.6 journeys preserved excluding demo utilities. Financial rules and security tests pass, minimal import/backup validated, real data protected, GitHub Pages deployed, quota measured and no paid services. Stop adding features once MVP works
+
+Design decisions: React/Vite, Tailwind v4/custom tokens, HashRouter, Fontsource, Standard Firestore, owner UID-only rules, memory-only cache, master singleton docs, canonical transactions, sparse adjustments, client-derived forecast, five phases. Clarifications beyond prototype: explicit rollover, billingMonth anchored by cutoff, Bangkok real dates and concurrent mutation safeguards. Quota targets/schema require validation in development; no production result claimed
+
+### 16.5 Official references
+
+Checked 2026-12-09; verify versions/limits at implementation:
+- https://vite.dev/guide/
+- https://vite.dev/guide/static-deploy.html
+- https://tailwindcss.com/docs/installation/using-vite
+- https://firebase.google.com/docs/firestore/pricing
+- https://firebase.google.com/docs/firestore/quotas
+- https://firebase.google.com/docs/auth/web/password-auth
+- https://firebase.google.com/docs/firestore/security/rules-structure
+- https://firebase.google.com/docs/firestore/security/rules-conditions
+- https://firebase.google.com/docs/firestore/manage-data/enable-offline
+- https://tanstack.com/query/latest/docs/framework/react/guides/important-defaults
+- https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
