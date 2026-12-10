@@ -453,13 +453,13 @@ Seed only editable default categories/methods/config with zero/null monetary val
 
 ## 8. Authentication & Security
 
-### 8.1 Owner access
+### 8.1 Allowed account access
 
-Firebase Spark project; enable Email/Password, manually create owner; Firestore Standard production mode, choose region after verifying availability/latency. AuthProvider observes onAuthStateChanged; protected routes wait for ready; reject non-owner UID. Owner UID allowlist in Firestore Rules (not just React). No public sign-up UI. Reset via SDK, generic error. Session default browser session, optional remember me only trusted device
+Firebase Spark project; enable Email/Password, manually create each authorized account (test and real); Firestore Standard production mode. AuthProvider observes onAuthStateChanged; protected routes wait for ready; reject any UID not in the explicitly configured allowlist. Deployed Firestore Rules enforce the same UID allowlist independently. No public sign-up UI. Session default browser session; logout before switching accounts. Active account email is displayed in the protected header to reduce wrong-account imports. Each account retains its own users/{uid} subtree, master settings, data and backup; no cross-account access or shared records.
 
 ### 8.2 Minimal Firestore rules
 
-Deploy these semantics using Rules v2: match /databases/{database}/documents, then match /users/{uid}/{document=**}; allow read/write only when request.auth is non-null, request.auth.uid equals uid, and uid equals the single owner UID configured in the deployed rules. All other paths default deny. Recursive wildcard covers owner root and descendants. Do not deploy test-mode or allow any authenticated user. No cross-document rule lookups, role checks or complex financial rule engine. Verify owner, unauthenticated and other UID in Emulator before real writes
+Deploy these semantics using Rules v2: match /databases/{database}/documents, then match /users/{uid}/{document=**}; allow read/write only when request.auth is non-null, request.auth.uid equals uid, and uid is in the configured UID list. All other paths default deny. Recursive wildcard covers each allowed account root and descendants. Do not deploy test-mode or allow any authenticated user. No cross-document rule lookups, role checks or complex financial rule engine. Verify both allowed accounts can read/write only their own paths, cross-account and unlisted UID denial, anonymous denial and outside-path denial using Rules Playground and non-destructive live checks before importing actual data.
 
 Business validation remains client-side with Zod; rules are authorization boundary, not React. An authorized owner bypassing app can write invalid data; accepted personal-use trade-off, mitigate via validation, backups and tests
 
@@ -686,7 +686,7 @@ Console: Spark project, register web app, Email/Password enabled, manually creat
 
 - VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID
 - VITE_FIREBASE_APP_ID, VITE_FIREBASE_MESSAGING_SENDER_ID, VITE_FIREBASE_STORAGE_BUCKET (only needed SDK config fields)
-- VITE_OWNER_UID (routing convenience, real authorization in rules)
+- VITE_ALLOWED_UIDS (comma-separated exact Firebase Auth UIDs, routing convenience; authoritative authorization remains in deployed rules). VITE_OWNER_UID remains a backwards-compatible single UID fallback only if the new list is absent/blank; malformed nonblank lists fail closed. Keep the configured lists in local env, Actions variables and published rules consistent.
 
 No credential values in document. Use Firebase CLI on demand, verify selected project; deploy only firestore:rules,firestore:indexes. Do not enable Hosting/Functions or billing
 
@@ -791,13 +791,22 @@ No additional phase required to complete MVP. Import/backup minimal as agreed; C
 - Prepared a private, ignored finance-import-ready.csv locally from the original transaction sheet; preserved every row, date and integer-satang amount. Normalized category labels to the existing default expense masters, retained original category/status/source identifiers and trip name in notes/CSV metadata, resolved missing transaction IDs deterministically from unique trip/item IDs, and flagged distinct-source rows with identical fingerprints for explicit review. Source rows with a future date marked paid are represented as pending until actual payment date is confirmed; no invented date or amount. Historic card-labelled tickets are categorized by purpose, not assumed to be a new credit-card bill; confirm actual cash semantics before importing. No source workbook change, live settings change or actual import. Trip names are searchable in the existing ledger notes; no separate trip collection/report added.
 - Import suggests exact matching active category names, displays pending totals and allows explicitly marked distinct source records while still rejecting repeated IDs and manual-record fingerprint matches. Actual private file passed local parser/preview validation against seed categories with all rows, unchanged total and unique IDs; temporary test removed. Build/lint/diff check and 120 permanent Vitest tests passed. No live import or restore claim. Do not track the CSV/Excel/backup files in Git; inspect preview against actual workspace before confirmation.
 
-### 16.9 MVP acceptance & decisions
+### 16.9 Post-release: test and real account isolation
+
+- Owner reports GitHub Pages deployed and working. Private CSV was refined into more detailed expense categories without changing source amounts, dates, titles or IDs; no financial data recorded here. Owner requests retaining the existing account for QA and authorizing a second account for actual data. Client allowlist, workspace guard and account indicator implemented; UID-scoped cache and existing data paths retained, queries cancelled/cache and dev counters cleared when account changes. No automatic user creation, account migration, new dependency or schema change.
+- Configure the new account manually in Firebase Authentication. Local VITE_ALLOWED_UIDS must contain the two exact UIDs separated by a comma. Keep existing VITE_OWNER_UID during migration. The checked-in rules now use membership with the previous authorized UID preserved and a commented slot for the second UID. Replace/uncomment the slot with the new UID, review and publish the actual rules manually; until that happens the new UID has no data access. The environment allowlist is public build metadata and not an authorization boundary. Do not put passwords or credentials in source.
+- Initial workflow patch was not applied during the implementation pass; see the follow-up below. Before pushing, configure the repository allowlist variable and verify it matches the reviewed deployed Rules. Test both accounts, identity header, isolation and Rules. No production Firebase changes made by the implementation agent.
+- Follow-up: Pages workflow now passes VITE_ALLOWED_UIDS and validates the comma-separated list with VITE_OWNER_UID as a legacy fallback, matching the app's fail-closed syntax; six workflow validator cases passed. Local Firestore Rules list both accounts configured in the local environment; these Rules have not been published, so live authorization remains governed by the existing deployed Rules. Build, lint, typecheck and 128 automated tests passed, including mocked tests; the existing bundle-size warning remains. Manual authentication and live cross-account, account-switch and Rules checks are pending. No personal financial records changed, no import, Rules publication, push or deployment performed.
+- Live continuation: both configured accounts signed in manually; header identity changed with the account, and the personal workspace and its settings, Planning and Reports rendered. A synthetic transaction created in the test account appeared there, was absent from the personal transaction view and report, reappeared when switching back, and was soft-deleted and absent after reload. Known test-plan/card markers were absent from the personal views. This demonstrates observed UI isolation and account switching, not an exhaustive comparison of all records or proof of cache internals. Non-destructive server reads under the actually deployed Rules allowed each account's own workspace, denied each account's read of the other workspace and an outside path, and denied anonymous owner-path reads. A separately authenticated unlisted test account was denied reads of its own workspace, a listed workspace and an outside path. These are read checks; write-denial behavior was not exercised against production. Temporary read-only probes were removed. No Rules publication, import, push or deployment was performed.
+- Build/TypeScript, ESLint, Git diff check and 128/128 Vitest across 12 files passed, including 5 allowlist and 3 mocked Firestore guard tests. Live Auth, published Rules, account-switch UI and workflow execution are not verified. Existing large-chunk warning persists. No commit/push/deploy by implementation agent.
+
+### 16.10 MVP acceptance & decisions
 
 All five menus working with persistent data, v0.6 journeys preserved excluding demo utilities. Financial rules and security tests pass, minimal import/backup validated, real data protected, GitHub Pages deployed, quota measured and no paid services. Stop adding features once MVP works
 
 Design decisions: React/Vite, Tailwind v4/custom tokens, HashRouter, Fontsource, Standard Firestore, owner UID-only rules, memory-only cache, master singleton docs, canonical transactions, sparse adjustments, client-derived forecast, five phases. Clarifications beyond prototype: explicit rollover, billingMonth anchored by cutoff, Bangkok real dates and concurrent mutation safeguards. Quota targets/schema require validation in development; no production result claimed
 
-### 16.10 Official references
+### 16.11 Official references
 
 Checked 2026-12-09; verify versions/limits at implementation:
 - https://vite.dev/guide/

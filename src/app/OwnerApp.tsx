@@ -10,9 +10,9 @@ const PlanningPage = lazy(() => import('../features/planning/PlanningPage'))
 const TransactionsPage = lazy(() => import('../features/transactions/TransactionsPage'))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then(module => ({ default: module.SettingsPage })))
 
-export default function OwnerApp({uid}:{uid:string}){
+export default function OwnerApp({uid,accountEmail}:{uid:string;accountEmail:string}){
   const workspace=useWorkspace(uid)
-  return <Shell>
+  return <Shell accountEmail={accountEmail}>
     {workspace.isPending?<section className="panel state-box" role="status"><LoaderCircle className="animate-spin"/><h2>กำลังเตรียมข้อมูล</h2><p>โหลด Master และการตั้งค่าจาก Firebase</p></section>:
       workspace.isError||!workspace.data?<section className="panel state-box" role="alert"><CircleAlert/><h2>โหลดข้อมูลไม่สำเร็จ</h2><p>{dataError(workspace.error)}</p><button className="button" disabled={workspace.isFetching} onClick={()=>void workspace.refetch()}>ลองอีกครั้ง</button></section>:
       <Routes>

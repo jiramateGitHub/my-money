@@ -4,7 +4,10 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null
         && request.auth.uid == uid
-        && uid == 'PJ4qLqulYgciVrxTL3Kp8S3zyDz2';
+        && uid in [
+          'PJ4qLqulYgciVrxTL3Kp8S3zyDz2',
+          'OfrU6CpMnsfnY1CgK9ptJnDMsMK2'
+        ];
     }
   }
 }

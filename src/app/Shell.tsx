@@ -5,7 +5,7 @@ import { Wallet,LayoutDashboard,List,CalendarDays,ChartColumn,Settings,LogOut,Ch
 import { logout } from '../features/auth/useOwner'
 const navigation=[{path:'/',label:'ภาพรวม',icon:LayoutDashboard},{path:'/transactions',label:'รายการรับจ่าย',icon:List},{path:'/planning',label:'แผนการเงิน',icon:CalendarDays},{path:'/reports',label:'รายงาน',icon:ChartColumn},{path:'/settings',label:'ตั้งค่า',icon:Settings}]
 function Brand(){return <NavLink className="brand" to="/"><span className="brand-icon"><Wallet size={22}/></span><span>My Money<small>Personal Finance</small></span></NavLink>}
-export function Shell({children}:{children:ReactNode}){
+export function Shell({children,accountEmail=''}:{children:ReactNode;accountEmail?:string}){
   const location=useLocation()
   const current=navigation.find(item=>item.path===location.pathname)
   const [busy,setBusy]=useState(false)
@@ -14,7 +14,7 @@ export function Shell({children}:{children:ReactNode}){
   const links=navigation.map(({path,label,icon:Icon})=><NavLink key={path} to={path} end={path==='/'} className={({isActive})=>isActive?'nav-link active':'nav-link'}><Icon size={21}/><span>{label}</span></NavLink>)
   return <div className="shell"><a href="#main-content" className="skip-link" onClick={e=>{e.preventDefault();document.getElementById('main-content')?.focus()}}>ข้ามไปยังเนื้อหา</a>
     <aside className="sidebar"><Brand/><nav aria-label="เมนูหลัก">{links}</nav><div className="sidebar-foot"><div className="sidebar-status"><span className="connection-dot"/>บัญชีส่วนตัว</div><button className="button sidebar-logout" disabled={busy} onClick={()=>void exit()}><LogOut size={17}/>ออกจากระบบ</button></div></aside>
-    <div className="workspace"><header className="topbar"><div className="crumb"><span>My Money</span><ChevronRight size={15}/><strong>{current?.label??'ภาพรวม'}</strong></div><div className="mobile-brand"><Brand/></div><div className="top-actions"><Link className="button primary desktop-add" to="/transactions?add=expense"><Plus size={18}/>เพิ่มรายการ</Link><button className="icon-button" aria-label="ออกจากระบบ" title="ออกจากระบบ" disabled={busy} onClick={()=>void exit()}><LogOut size={20}/></button></div></header>
+    <div className="workspace"><header className="topbar"><div className="crumb"><span>My Money</span><ChevronRight size={15}/><strong>{current?.label??'ภาพรวม'}</strong></div><div className="mobile-brand"><Brand/></div><div className="top-actions">{accountEmail&&<span className="account-identity" title={accountEmail} aria-label={`บัญชีที่ใช้งาน ${accountEmail}`}>{accountEmail}</span>}<Link className="button primary desktop-add" to="/transactions?add=expense"><Plus size={18}/>เพิ่มรายการ</Link><button className="icon-button" aria-label="ออกจากระบบ" title="ออกจากระบบ" disabled={busy} onClick={()=>void exit()}><LogOut size={20}/></button></div></header>
     <main id="main-content" className="page-content" tabIndex={-1}>{error&&<p role="alert" className="error-text">{error}</p>}{children}</main></div>
     <nav className="bottom-nav" aria-label="เมนูหลักสำหรับมือถือ">{links[0]}{links[1]}<Link className="nav-link mobile-add" to="/transactions?add=expense"><span className="add-circle"><Plus size={23}/></span><span>เพิ่มรายการ</span></Link>{links[2]}{links[4]}</nav></div>
 }

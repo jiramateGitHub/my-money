@@ -42,11 +42,21 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_ALLOWED_UIDS: ${{ vars.VITE_ALLOWED_UIDS }}
           VITE_OWNER_UID: ${{ vars.VITE_OWNER_UID }}
         run: |
-          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID VITE_OWNER_UID; do
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
             if [ -z "${!name}" ]; then echo "Missing required repository variable: $name" >&2; exit 1; fi
           done
+          node -e '
+            const list = (process.env.VITE_ALLOWED_UIDS || "").trim();
+            const fallback = (process.env.VITE_OWNER_UID || "").trim();
+            const uids = list ? list.split(",").map(uid => uid.trim()) : fallback ? [fallback] : [];
+            if (!uids.length || !uids.every(uid => /^[A-Za-z0-9_-]{1,128}$/.test(uid))) {
+              console.error("Configure a valid VITE_ALLOWED_UIDS list or VITE_OWNER_UID fallback.");
+              process.exit(1);
+            }
+          '
           npm run build
       - uses: actions/upload-pages-artifact@v4
         with:
