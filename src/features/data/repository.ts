@@ -6,7 +6,7 @@ import { parseWorkspace,seedWorkspace,financeSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
 import { transactionSchema } from '../transactions/domain'
 import { planSchema,statementSchema,adjustmentSchema } from '../planning/domain'
-import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport } from './domain'
+import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport,withImportedTrips } from './domain'
 import type { Backup,DocumentRow,ImportRow } from './domain'
 const root=(uid:string,path:string)=>'users/'+uid+(path?'/'+path:'')
 async function all(uid:string,path:string){
@@ -77,6 +77,8 @@ export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progre
  const rechecked=await previewImport(selected.map(r=>r.source),Object.fromEntries(selected.map(r=>[r.source.category,r.fields!.categoryId])),ws,current.transactions)
  if(rechecked.some(r=>!r.fields&&!current.transactions.some(e=>e.id===r.id)))throw Error('พบรายการเปลี่ยนหรืออาจซ้ำ กรุณาเปิดตัวอย่างใหม่')
  const valid=rechecked.filter(r=>r.fields)
+ withImportedTrips(ws,valid.map(r=>r.source))
+ let trips=ws.trips
  const db=ownerDb(uid)
  let done=0
  for(let i=0;i<valid.length;i+=100){
@@ -84,14 +86,20 @@ export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progre
   const written=await runTransaction(db,async tx=>{
    const refs=batch.map(r=>doc(db,root(uid,'transactions/'+r.id)))
    const category=await tx.get(doc(db,root(uid,workspacePaths.categories)))
+   const tripRef=doc(db,root(uid,workspacePaths.trips))
+   const tripSnapshot=await tx.get(tripRef)
    const snaps=await Promise.all(refs.map(r=>tx.get(r)))
-   measure('import',refs.length+1,refs.length+1)
+   measure('import',refs.length+2,refs.length+2)
+   if(tripSnapshot.data()?.revision!==trips.revision)throw Error('ข้อมูลทริปเปลี่ยน กรุณาตรวจอีกครั้ง')
+   const nextTrips=withImportedTrips({...ws,trips},batch.filter((_,j)=>!snaps[j].exists()).map(r=>r.source)).trips
+   const added=nextTrips.items.length!==trips.items.length
+   if(added)tx.update(tripRef,{...nextTrips,revision:trips.revision+1,updatedAt:serverTimestamp()})
    if(category.data()?.revision!==ws.categories.revision)throw Error('หมวดหมู่เปลี่ยน กรุณาตรวจอีกครั้ง')
    let n=0
    batch.forEach((r,j)=>{if(snaps[j].exists())return;tx.set(refs[j],{...r.fields,schemaVersion:1,revision:1,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),deletedAt:null});n++})
-   return n
+   return {n,trips:added?{...nextTrips,revision:trips.revision+1}:trips,added}
   })
-  done+=written;measure('import',0,0,written);progress(i+batch.length,valid.length)
+  trips=written.trips;done+=written.n;measure('import',0,0,written.n+Number(written.added));progress(i+batch.length,valid.length)
  }
  return done
 }

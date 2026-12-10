@@ -7,6 +7,7 @@ import type { PlanningData,Plan,Statement,ScheduleInput } from '../planning/doma
 import { cashTotals,monthsInRange } from '../transactions/domain'
 import type { Entry } from '../transactions/domain'
 import { reportModel } from './report'
+import { tripSummary } from './tripInsights'
 import { refetchInvalidated } from './useFinancialData'
 
 const today='2026-06-26'
@@ -17,6 +18,16 @@ function entry(amountMinor:number,patch:Partial<Entry>={}):Entry{
  const id='entry-'+(++serial)
  return {...auditNew(),id,date:'2026-06-25',month:'2026-06',title:id,type:'expense',amountMinor,categoryId:'food',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:null,planId:null,statementId:null,planningRelevant:false,note:'',importKey:null,deletedAt:null,...patch}
 }
+describe('trip insights (direct expenses only)',()=>{
+ it('separates consumption, cash, card, pending, deleted, linked and distinct trips',()=>{
+  const rows=[entry(100,{tripId:'a'}),entry(200,{tripId:'a',treatment:'cardPurchase'}),entry(300,{tripId:'a',status:'pending'}),entry(400,{tripId:'a',occurrenceId:'linked'}),entry(500,{tripId:'b'}),entry(600,{tripId:'a',deletedAt:Timestamp.now()}),entry(700),entry(800,{tripId:'a',date:'2026-06-27'})]
+  const s=tripSummary(rows,'a',today)
+  expect(s.consumption).toBe(300);expect(s.cashOut).toBe(100);expect(s.cardPurchases).toBe(200);expect(s.pendingExpense).toBe(300);expect(s.excluded).toBe(1)
+  expect(s.categories.get('food')).toBe(300)
+  expect(tripSummary(rows,'b',today).consumption).toBe(500)
+  expect(tripSummary(rows,'',today).consumption).toBe(800)
+ })
+})
 const common={...auditNew(),name:'QA',categoryId:'home',subcategoryId:null,methodId:null,provider:'',note:'',status:'active' as const,inactiveFrom:null}
 const recurring=(id:string,amountMinor:number,startDate:string,intervalMonths=1):Plan=>({...common,id,kind:'recurring',terms:{startDate,endDate:null,intervalMonths,amountMinor,estimated:false}})
 const debt=(id:string,patch:Partial<ScheduleInput>,methodId:string|null=null):Plan=>({...common,id,kind:'installment',methodId,terms:makeSchedule({mode:'zero',amount:120000,principal:null,down:0,count:3,first:'2026-06-25',rateScaled:0,ratePeriod:'year',fee:0,prior:0,debtType:'installment',...patch},today)})

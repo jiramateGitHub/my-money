@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore'
 import { z } from 'zod'
-import { parseWorkspace,financeSchema,schemas } from '../settings/schema'
+import { parseWorkspace,financeSchema,schemas,tripSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
 import { transactionSchema,makeFields,isoDate,normalizeTitle } from '../transactions/domain'
 import type { Entry,EntryFields } from '../transactions/domain'
@@ -9,7 +9,7 @@ import type { PlanningData } from '../planning/domain'
 import { parseMinor } from '../../lib/money'
 import { bangkokToday } from '../../lib/dates'
 
-export const workspacePaths:Record<WorkspaceKey,string>={profile:'',categories:'masters/categories',methods:'masters/paymentMethods',preferences:'configs/preferences',finance:'configs/finance'}
+export const workspacePaths:Record<WorkspaceKey,string>={profile:'',categories:'masters/categories',methods:'masters/paymentMethods',trips:'masters/trips',preferences:'configs/preferences',finance:'configs/finance'}
 export const groups=['transactions','plans','statements','adjustments','monthlyConfigs'] as const
 export type Group=typeof groups[number]
 export type Backup={format:'my-money-backup';schemaVersion:1;exportedAt:string;workspace:Workspace;planning:PlanningData;transactions:Entry[]}
@@ -28,7 +28,7 @@ export function canonical(value:unknown):string{
  return JSON.stringify(value)??'null'
 }
 export function parseBackup(text:string):Backup{
- const raw=z.object({format:z.literal('my-money-backup'),schemaVersion:z.literal(1),exportedAt:z.iso.datetime(),workspace:z.object({profile:schemas.profile,categories:schemas.categories,methods:schemas.methods,preferences:schemas.preferences,finance:schemas.finance}),planning:z.object({plans:z.array(z.unknown()),statements:z.array(z.unknown()),adjustments:z.array(z.unknown()),financeHistory:z.array(financeSchema)}),transactions:z.array(z.unknown())}).parse(JSON.parse(text))
+ const raw=z.object({format:z.literal('my-money-backup'),schemaVersion:z.literal(1),exportedAt:z.iso.datetime(),workspace:z.object({profile:schemas.profile,categories:schemas.categories,methods:schemas.methods,trips:schemas.trips,preferences:schemas.preferences,finance:schemas.finance}),planning:z.object({plans:z.array(z.unknown()),statements:z.array(z.unknown()),adjustments:z.array(z.unknown()),financeHistory:z.array(financeSchema)}),transactions:z.array(z.unknown())}).parse(JSON.parse(text))
  const workspace=parseWorkspace(raw.workspace)
  const transactions=raw.transactions.map(v=>transactionSchema.parse(revive(v)))
  const planning:PlanningData={plans:raw.planning.plans.map(v=>planSchema.parse(revive(v))),statements:raw.planning.statements.map(v=>statementSchema.parse(revive(v))),adjustments:raw.planning.adjustments.map(v=>adjustmentSchema.parse(revive(v))),financeHistory:raw.planning.financeHistory,entries:transactions.filter(e=>e.planningRelevant&&!e.deletedAt)}
@@ -45,6 +45,7 @@ export function validateBackup(b:Backup,today=bangkokToday()){
  const card=(id:string)=>ws.methods.items.some(m=>m.id===id&&m.kind==='credit')
  for(const e of b.transactions){
   transactionSchema.parse(e)
+  if(e.tripId&&!ws.trips.items.some(t=>t.id===e.tripId))throw Error('รายการอ้างถึงทริปที่ไม่มี')
   if(!cat(e.categoryId,e.type,e.subcategoryId)||!method(e.paymentMethodId)||e.cardId&&!card(e.cardId)||!e.deletedAt&&e.status==='settled'&&e.date>today)throw Error('รายการอ้างถึงหมวด วิธีชำระ หรือวันที่ไม่ถูกต้อง')
  }
  for(const e of p.plans){planSchema.parse(e);if(!cat(e.categoryId,'expense',e.subcategoryId)||!method(e.methodId))throw Error('แผนอ้างถึงหมวดหรือวิธีชำระที่ไม่มี')}
@@ -88,7 +89,7 @@ const dateFrom=(value:string)=>{
  if(m){let y=Number(m[3]);if(y>=2500&&y<=2700)y-=543;v=y+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')}
  return isoDate.parse(v)
 }
-export type SourceRow={row:number;sourceId:string;date:string;title:string;category:string;status:string;amount:string;note:string;allowSameFingerprint?:boolean}
+export type SourceRow={row:number;sourceId:string;date:string;title:string;category:string;status:string;amount:string;note:string;tripId?:string;tripName?:string;tripStartDate?:string;allowSameFingerprint?:boolean}
 export function tripRows(csv:string):SourceRow[]{
  const rows=parseCsv(csv)
  const required=['วันที่','รายการ','หมวดหมู่','สถานะ','จำนวนเงิน','transactionIds']
@@ -98,8 +99,21 @@ export function tripRows(csv:string):SourceRow[]{
  if(new Set(keys.filter(Boolean)).size!==keys.filter(Boolean).length)throw Error('ชื่อคอลัมน์ซ้ำ')
  return rows.slice(header+1).map((r,i)=>({r,i})).filter(({r})=>r.some(s=>s.trim())).map(({r,i})=>{
   const get=(k:string)=>r[keys.indexOf(k)]?.trim()??''
-  return {row:header+i+2,sourceId:get('transactionIds'),date:get('วันที่'),title:get('รายการ'),category:get('หมวดหมู่'),status:get('สถานะ'),amount:get('จำนวนเงิน'),note:[get('หมายเหตุ'),get('ชื่อทริป')?'ทริป: '+get('ชื่อทริป'):''].filter(Boolean).join(' · '),allowSameFingerprint:get('ยืนยันแยกรายการ')==='ใช่'}
+  return {row:header+i+2,sourceId:get('transactionIds'),date:get('วันที่'),title:get('รายการ'),category:get('หมวดหมู่'),status:get('สถานะ'),amount:get('จำนวนเงิน'),note:get('หมายเหตุ'),tripId:get('tripId'),tripName:get('ชื่อทริป'),tripStartDate:get('tripStartDate'),allowSameFingerprint:get('ยืนยันแยกรายการ')==='ใช่'}
  })
+}
+// Source IDs distinguish separate trips with the same name.
+export function withImportedTrips(ws:Workspace,rows:SourceRow[]):Workspace{
+ const items=[...ws.trips.items],incoming=new Map<string,{name:string;startDate:string|null}>()
+ for(const row of rows){
+  if(!row.tripId&&!row.tripName)continue
+  const t=tripSchema.parse({id:row.tripId,name:row.tripName,startDate:row.tripStartDate||null,archived:false})
+  const previous=incoming.get(t.id)
+  if(previous&&(previous.name!==t.name||previous.startDate!==t.startDate))throw Error('ข้อมูลทริปใน CSV ไม่ตรงกัน')
+  incoming.set(t.id,{name:t.name,startDate:t.startDate})
+  if(!items.some(v=>v.id===t.id))items.push(t)
+ }
+ return parseWorkspace({...ws,trips:{...ws.trips,items}})
 }
 export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string;warning?:string}
 export const fingerprint=(e:Pick<EntryFields,'date'|'type'|'title'|'amountMinor'>)=>[e.date,e.type,normalizeTitle(e.title),e.amountMinor].join('|')
@@ -108,6 +122,7 @@ export function suggestedMapping(rows:SourceRow[],ws:Workspace):Record<string,st
  return Object.fromEntries([...new Set(rows.map(r=>r.category))].map(name=>[name,active.find(c=>normalizeTitle(c.name)===normalizeTitle(name))?.id??'']))
 }
 export async function previewImport(rows:SourceRow[],mapping:Record<string,string>,ws:Workspace,existing:Entry[],today=bangkokToday()):Promise<ImportRow[]>{
+ const importWorkspace=withImportedTrips(ws,rows)
  const known=new Map(existing.map(e=>[e.id,e])),seen=new Set<string>(),matches=new Map<string,(string|null)[]>()
  for(const e of existing){const key=fingerprint(e);matches.set(key,[...(matches.get(key)??[]),e.importKey])}
  return Promise.all(rows.map(async source=>{
@@ -121,7 +136,7 @@ export async function previewImport(rows:SourceRow[],mapping:Record<string,strin
    const date=dateFrom(source.date),status=source.status==='จ่ายแล้ว'?'settled':source.status==='ยังไม่จ่าย'?'pending':null
    if(!status||status==='settled'&&date>today)throw Error('สถานะหรือวันที่ต้องตรวจเอง')
    if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(source.amount))throw Error('จำนวนเงินไม่ถูกต้อง')
-   const fields=makeFields({type:'expense',title:source.title,date,amountMinor:parseMinor(source.amount.replace(/,/g,'')),categoryId:mapping[source.category],subcategoryId:null,paymentMethodId:null,status,treatment:'ordinary',note:source.note},ws,undefined,today)
+   const fields=makeFields({type:'expense',title:source.title,date,amountMinor:parseMinor(source.amount.replace(/,/g,'')),categoryId:mapping[source.category],subcategoryId:null,paymentMethodId:null,status,treatment:'ordinary',note:source.note,tripId:source.tripId||null},importWorkspace,undefined,today)
    fields.importKey='trip-v1:'+source.sourceId
    return {source,id,fields}
   }catch(e){return {source,id:'row-'+source.row,issue:e instanceof Error?e.message:'ข้อมูลไม่ถูกต้อง'}}

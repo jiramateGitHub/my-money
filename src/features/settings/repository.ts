@@ -3,7 +3,7 @@ import { measure } from '../../lib/queryMetrics'
 import { ownerDb } from '../../lib/firestore'
 import { parseWorkspace, seedWorkspace, validateChange } from './schema'
 import type { Change, Workspace, WorkspaceKey } from './schema'
-const paths: Record<WorkspaceKey,string>={profile:'',categories:'/masters/categories',methods:'/masters/paymentMethods',preferences:'/configs/preferences',finance:'/configs/finance'}
+const paths: Record<WorkspaceKey,string>={profile:'',categories:'/masters/categories',methods:'/masters/paymentMethods',trips:'/masters/trips',preferences:'/configs/preferences',finance:'/configs/finance'}
 const keys=Object.keys(paths) as WorkspaceKey[]
 
 export async function loadWorkspace(uid:string):Promise<Workspace> {

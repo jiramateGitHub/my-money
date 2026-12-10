@@ -269,6 +269,7 @@ UI แสดง view model และ intent; hooks คุม query/mutation; pur
 users/{uid}                         profile
   masters/categories                small singleton
   masters/paymentMethods            small singleton (incl. cards)
+  masters/trips                     small singleton (optional expense grouping)
   configs/preferences               small singleton
   configs/finance                   current/default assumptions
   monthlyConfigs/{YYYY-MM}          optional history/overrides
@@ -302,6 +303,7 @@ Read ID from path; serialize only fields needed. Validate every query field pres
 | users/{uid} | displayName, schemaVersion, audit fields |
 | masters/categories | items [{id,name,type:income/expense,purpose?:salary/extra/credit/other,icon,color,sortOrder,archived,children:[{id,name,sortOrder,archived}]}] |
 | masters/paymentMethods | items [{id,name,kind:cash/bank/debit/credit/paylater/other,provider,color,sortOrder,archived,card?:{limitMinor,cutDay,payDay}}] |
+| masters/trips | schemaVersion, revision, items [{id,name,startDate:null/ISO date,archived}] (max 500, stable ID, repeated names allowed) |
 | configs/preferences | locale,currency,timezone,forecastMonths:6/12 |
 | configs/finance | effectiveMonth,salaryMinor,salaryDay,salaryCategoryId,extraMinor,extraDay,extraCategoryId,additions:[{id,date,name,amountMinor,categoryId}],livingMinor,otherMinor,targetMinor,categoryBudgets:map,openingCashMinor,openingMonth |
 | monthlyConfigs/{month} | finance snapshot/override with month, schemaVersion, audit |
@@ -330,6 +332,7 @@ type Transaction = {
   occurrenceId: string | null
   planId: string | null
   statementId: string | null
+  tripId?: string | null // optional, expense only; references masters/trips
   planningRelevant: boolean
   note: string
   importKey: string | null
@@ -427,7 +430,7 @@ Statement key cardId:billingMonth. OpeningBalance includes carriedFrom + externa
 
 | Query | Filter/order | Strategy |
 |---|---|---|
-| Bootstrap | profile + 2 masters + 2 configs | 5 direct reads |
+| Bootstrap | profile + 3 masters + 2 configs | 6 direct reads (Trip Master adds one) |
 | Month transactions | deletedAt null, month M, date desc | cache per month, cursor 100–200 |
 | Custom range/reports | selected months + exact date client filter | reuse complete monthly caches |
 | Planning inputs | planningRelevant true, document ID order | only linked/pending/card entries, cursor 200 |
@@ -587,6 +590,8 @@ Idempotent default master/config after owner login, editable, no actual/demo tra
 finance-report.xlsx is private local source. Sheet 08_รายการจริง is transaction candidate; 01_สรุปรายเดือน reconciliation only, not duplicate actual; 07_ทริป review separately, import only nonduplicate transactions. Inspect headers/date formats/Thai Buddhist year/currency/status/category/card/link before import. Unknown values require review, not guessing. Future dates as pending when confirmed
 
 MVP CSV converted from Excel acceptable; add one XLSX library only if necessary. Preview mapping/invalid/skipped/duplicates/totals, confirmation. Deterministic import key from stable source sheet/row identity + normalized values; exact reimport skip; ambiguous match review. Query keys in chunks; bounded batches ~100–200, partial failure report/idempotent retry. No auto-create plans from names. Backup first
+
+Trip-aware import (post-release): CSV fields `tripId`, `ชื่อทริป`, `tripStartDate` provide a stable master ID, display name and reference date. `tripStartDate` in the private prepared file is the earliest recorded expense date for that ID, not a verified travel start date. Empty trip fields are permitted for ordinary expenses; partial/inconsistent metadata is rejected. Keep notes separate. Preview creates prospective masters in memory, then the import transaction creates missing masters only for selected rows together with ledger writes; checks both category and trip master revisions. No overwrite of existing trip names; reimport uses existing IDs and unchanged deterministic transaction keys. Existing category mapping/ambiguity safeguards remain. See §16.11.
 
 ### 13.3 Export & recovery
 
@@ -806,7 +811,16 @@ All five menus working with persistent data, v0.6 journeys preserved excluding d
 
 Design decisions: React/Vite, Tailwind v4/custom tokens, HashRouter, Fontsource, Standard Firestore, owner UID-only rules, memory-only cache, master singleton docs, canonical transactions, sparse adjustments, client-derived forecast, five phases. Clarifications beyond prototype: explicit rollover, billingMonth anchored by cutoff, Bangkok real dates and concurrent mutation safeguards. Quota targets/schema require validation in development; no production result claimed
 
-### 16.11 Official references
+### 16.11 Post-release: Trip Master & Trip Insights (2026-12-10)
+
+- Owner approved structured Trip Master, optional trip assignment on expense entry, transaction filter, report panel, and CSV update. No historical data migration; owner will reset account data manually. New singleton `users/{uid}/masters/trips` uses the existing workspace bootstrap/cache/revision pattern. Stable IDs, optional reference date, editable name, archive/unarchive instead of deletion; same-name distinct IDs are supported. No new route, dependency, Firebase rule, index, or collection per trip. Bootstrap adds one document read; assigning a new trip checks the current UID's master in the save transaction (one additional read). Unassigned ordinary expenses retain existing read/write behavior.
+- Transactions display/filter by trip ID and support no-trip filter; text search includes trip name; CSV export includes ID/name. Entry form defaults to no trip (including reused entry), permits active trip assignment, retains archived original on edit. Pending settlement/partial payment preserves trip identity; linked payment metadata is retained.
+- Reports adds a date-scoped Trip Insights panel, with searchable master selector, all-trip option, settled direct consumption, actual cash out, card purchases, pending expenses, category breakdown and paged details. Selected period is limited to 12 months; year presets load on explicit selection. Report model, forecast, cash logic, satang, and UID-scoped query keys unchanged. Trip panel intentionally excludes linked plan/statement/debt payments and discloses exclusion to avoid double-counting; not a full per-trip debt allocation report. No added read/write for local trip selection, no automatic full-history scan. Archived trips remain reportable.
+- Private CSV updated by appending reference date derived per original tripId, preserving existing cells/order; structural check: 540 rows, 24 distinct IDs, 21 distinct names, 17 categories, 513 settled/27 pending, no inconsistent trip metadata. Dates/status/amounts not reinterpreted. Import builds missing trip masters atomically with selected transaction batches; duplicate names remain separate, deterministic import IDs unchanged. Master read per import batch, at most one extra master write in a batch where new trips occur; retry after partial import requires fresh preview/workspace. Categories still need existing active mappings. No actual import or Firebase write performed.
+- Backup now includes trips master and validates transaction trip references. Pre-trip backups lack required master and cannot be restored directly into this implementation; retain original backups and previous app version for recovery. No migration or destructive reset added. Do not delete Firebase Auth identities/UID allowlists; owner handles data reset separately after backing up each account.
+- QA: 134/134 Vitest in 12 files (6 additional tests for distinct IDs, optional/filter, archive/current-account checks, trip summary semantics, import interruption/retry and backup validation); typecheck, lint and production build passed. Existing large-chunk warning remains. No live authenticated Trip Master/Import UI, cross-account trip writes, or actual usage measurement yet; test with synthetic records in QA account before importing personal data. No commit/push/deploy or Rules change.
+
+### 16.12 Official references
 
 Checked 2026-12-09; verify versions/limits at implementation:
 - https://vite.dev/guide/

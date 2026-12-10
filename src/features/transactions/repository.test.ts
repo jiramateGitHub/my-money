@@ -47,6 +47,17 @@ describe('transaction repository (mock SDK)',()=>{
     expect(entry.revision).toBe(1);expect(store.writes).toBe(1)
     await saveEntry('test-owner',change);expect(store.writes).toBe(1)
   })
+  it('rejects missing and archived trip IDs for new assignments',async()=>{
+    const tagged={...fields(),tripId:'trip-qa'}
+    await expect(saveEntry('test-owner',{id:'tagged',fields:tagged})).rejects.toThrow()
+    const master={...seedWorkspace().trips,items:[{id:'trip-qa',name:'QA',startDate:null,archived:false}]}
+    store.docs.set(root+'/masters/trips',master)
+    const original=await saveEntry('test-owner',{id:'tagged',fields:tagged})
+    expect(original.tripId).toBe('trip-qa')
+    store.docs.set(root+'/masters/trips',{...master,items:master.items.map(t=>({...t,archived:true}))})
+    await expect(saveEntry('test-owner',{id:'new',fields:tagged})).rejects.toThrow()
+    expect((await saveEntry('test-owner',{id:'tagged',original,fields:{...tagged,amountMinor:200}})).tripId).toBe('trip-qa')
+  })
   it('edits with revision and moves month, rejects stale updates',async()=>{
     const original=await saveEntry('test-owner',{id:'one',fields:fields()})
     const next=await saveEntry('test-owner',{id:'one',original,fields:fields({date:'2026-11-30',amountMinor:200})})

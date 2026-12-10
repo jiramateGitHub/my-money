@@ -28,16 +28,16 @@ vi.mock('firebase/firestore',()=>{
   }
 })
 const root='users/test-owner'
-const paths:Record<keyof Workspace,string>={profile:'',categories:'/masters/categories',methods:'/masters/paymentMethods',preferences:'/configs/preferences',finance:'/configs/finance'}
+const paths:Record<keyof Workspace,string>={profile:'',categories:'/masters/categories',methods:'/masters/paymentMethods',trips:'/masters/trips',preferences:'/configs/preferences',finance:'/configs/finance'}
 function put(data:Workspace){
   for(const key of Object.keys(paths) as (keyof Workspace)[])store.docs.set(root+paths[key],structuredClone(data[key]))
 }
 beforeEach(()=>{store.docs.clear();store.reads=0;store.writes=0})
 describe('workspace repository with mocked Firestore',()=>{
-  it('reads five documents and writes nothing on normal load',async()=>{
+  it('reads six documents and writes nothing on normal load',async()=>{
     const seed=seedWorkspace('2026-12');put(seed)
     expect(await loadWorkspace('test-owner')).toEqual(seed)
-    expect(store.reads).toBe(5);expect(store.writes).toBe(0)
+    expect(store.reads).toBe(6);expect(store.writes).toBe(0)
   })
   it('creates only missing docs and does not reset data on reload',async()=>{
     const seed=seedWorkspace('2026-12');put(seed)
@@ -45,7 +45,7 @@ describe('workspace repository with mocked Firestore',()=>{
     const data=await loadWorkspace('test-owner')
     expect(data.categories).toEqual(seed.categories);expect(store.writes).toBe(1)
     store.reads=0;store.writes=0;await loadWorkspace('test-owner')
-    expect(store.reads).toBe(5);expect(store.writes).toBe(0)
+    expect(store.reads).toBe(6);expect(store.writes).toBe(0)
   })
   it('replaces category budget map instead of retaining removed keys',async()=>{
     const seed=seedWorkspace('2026-12');seed.finance.livingMinor=1000;seed.finance.categoryBudgets={food:500};put(seed)

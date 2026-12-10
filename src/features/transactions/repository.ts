@@ -2,6 +2,7 @@ import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, q
 import type { QueryDocumentSnapshot } from 'firebase/firestore'
 import { measure } from '../../lib/queryMetrics'
 import { ownerDb } from '../../lib/firestore'
+import { tripsSchema } from '../settings/schema'
 import { bangkokToday } from '../../lib/dates'
 import { linked, isPlanningRelevant, transactionFields, transactionSchema, sumMinor } from './domain'
 import type { Entry, EntryFields } from './domain'
@@ -68,6 +69,11 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
       const same=Object.entries(fields).every(([key,value])=>previous[key as keyof Entry]===value)
       if(same&&!previous.deletedAt)return previous
       throw new Error('รายการนี้มีอยู่แล้ว กรุณาโหลดใหม่')
+    }
+    if(!change.remove&&fields.tripId&&fields.tripId!==previous?.tripId){
+      const master=await tx.get(doc(db,root+'/masters/trips'))
+      measure('ledger save',1,1)
+      if(!tripsSchema.parse(master.data()).items.some(t=>t.id===fields.tripId&&!t.archived))throw Error('ทริปไม่พร้อมใช้งาน กรุณาโหลดข้อมูลใหม่')
     }
     const cycles=new Map<string,{cardId:string;billingMonth:string;cardDue:string}>()
     for(const entry of [previous,change.remove?undefined:fields]){

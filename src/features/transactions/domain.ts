@@ -17,9 +17,10 @@ export const transactionFields = z.object({
   status:z.enum(['settled','pending']), categoryId:id, subcategoryId:id.nullable(), paymentMethodId:id.nullable(),
   treatment:z.enum(['ordinary','cardPurchase','loanProceeds']), cardId:id.nullable(), billingMonth:month.nullable(), cardDue:isoDate.nullable(),
   occurrenceId:reference.nullable(),planId:id.nullable(),statementId:reference.nullable(),
-  planningRelevant:z.boolean(),note:z.string().trim().max(1000),importKey:z.string().nullable(),
+  tripId:id.nullable().optional(),planningRelevant:z.boolean(),note:z.string().trim().max(1000),importKey:z.string().nullable(),
 }).superRefine((entry,ctx)=>{
   const fail=(message:string)=>ctx.addIssue({code:'custom',message})
+  if(entry.tripId&&entry.type!=='expense')fail('ทริปใช้กับรายจ่ายเท่านั้น')
   if(entry.month!==entry.date.slice(0,7))fail('เดือนของรายการไม่ตรงกับวันที่')
   if(entry.treatment==='cardPurchase'){
     if(entry.type!=='expense'||entry.status!=='settled'||!entry.cardId||!entry.billingMonth||!entry.cardDue||entry.paymentMethodId!==entry.cardId||entry.occurrenceId||entry.planId||entry.statementId)fail('ข้อมูลการซื้อผ่านบัตรไม่ถูกต้อง')
@@ -32,7 +33,7 @@ export const transactionSchema = transactionFields.safeExtend({
 }).refine(entry=>entry.planningRelevant===(!entry.deletedAt&&isPlanningRelevant(entry)), 'ข้อมูลสำหรับแผนไม่สอดคล้องกัน')
 export type EntryFields=z.infer<typeof transactionFields>
 export type Entry=z.infer<typeof transactionSchema>
-export type EntryDraft={type:Entry['type'];title:string;date:string;amountMinor:number;categoryId:string;subcategoryId:string|null;paymentMethodId:string|null;status:Entry['status'];treatment:Entry['treatment'];note:string}
+export type EntryDraft={type:Entry['type'];title:string;date:string;amountMinor:number;categoryId:string;subcategoryId:string|null;paymentMethodId:string|null;status:Entry['status'];treatment:Entry['treatment'];note:string;tripId?:string|null}
 export const normalizeTitle=(value:string)=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('th-TH')
 export const isPlanningRelevant=(entry:Pick<EntryFields,'status'|'occurrenceId'|'treatment'>)=>entry.status==='pending'||!!entry.occurrenceId||entry.treatment==='cardPurchase'
 export const linked=(entry:Entry)=>Boolean(entry.occurrenceId||entry.planId||entry.statementId)
@@ -48,6 +49,8 @@ export function makeFields(draft:EntryDraft,workspace:Workspace,original?:Entry,
   const category=workspace.categories.items.find(c=>c.id===draft.categoryId&&c.type===draft.type)
   if(!category||(category.archived&&original?.categoryId!==category.id))throw new Error('กรุณาเลือกหมวดหมู่ที่ใช้งานได้')
   if(draft.subcategoryId&&!category.children.some(c=>c.id===draft.subcategoryId&&(!c.archived||original?.subcategoryId===c.id&&original.categoryId===category.id)))throw new Error('หมวดหมู่ย่อยไม่ถูกต้อง')
+  const trip=workspace.trips.items.find(t=>t.id===draft.tripId)
+  if(draft.tripId&&(!trip||trip.archived&&original?.tripId!==trip.id))throw Error('กรุณาเลือกทริปที่ใช้งานได้')
   const method=workspace.methods.items.find(m=>m.id===draft.paymentMethodId)
   if(draft.paymentMethodId&&(!method||method.archived&&original?.paymentMethodId!==method.id))throw new Error('วิธีชำระไม่พร้อมใช้งาน')
   if(method?.kind==='credit'&&draft.treatment!=='cardPurchase')throw new Error('เลือกบัตรเครดิตได้เฉพาะรายการซื้อผ่านบัตร')
@@ -55,7 +58,7 @@ export function makeFields(draft:EntryDraft,workspace:Workspace,original?:Entry,
   const cycle=draft.treatment==='cardPurchase'&&method?.card?
     (original?.cardId===method.id&&original.date===draft.date&&original.billingMonth&&original.cardDue?
       {billingMonth:original.billingMonth,cardDue:original.cardDue}:cardCycle(draft.date,method.card)):null
-  const fields:EntryFields={...draft,month:draft.date.slice(0,7),cardId:cycle?method!.id:null,
+  const fields:EntryFields={...draft,tripId:draft.type==='expense'?draft.tripId??null:null,month:draft.date.slice(0,7),cardId:cycle?method!.id:null,
     billingMonth:cycle?.billingMonth??null,cardDue:cycle?.cardDue??null,occurrenceId:null,planId:null,statementId:null,
     planningRelevant:isPlanningRelevant({...draft,occurrenceId:null}),importKey:original?.importKey??null}
   return transactionFields.parse(fields)
@@ -103,14 +106,15 @@ export function cashTotals(entries:Entry[],today=bangkokToday()){
     pendingExpense:sumMinor(entries.filter(e=>!e.deletedAt&&e.status==='pending'&&e.type==='expense').map(e=>e.amountMinor)),
   }
 }
-export type Filters={start:string;end:string;search:string;type:string;status:string;categoryId:string;subcategoryId:string}
+export type Filters={start:string;end:string;search:string;type:string;status:string;categoryId:string;subcategoryId:string;tripId?:string}
 export function filterEntries(entries:Entry[],filters:Filters,workspace:Workspace){
   const words=normalizeTitle(filters.search).split(' ').filter(Boolean)
   return sortEntries(entries.filter(e=>{
+    if(filters.tripId===':none'?Boolean(e.tripId):filters.tripId&&e.tripId!==filters.tripId)return false
     if(e.deletedAt||e.date<filters.start||e.date>filters.end||filters.type&&e.type!==filters.type||filters.status&&e.status!==filters.status||filters.categoryId&&e.categoryId!==filters.categoryId||filters.subcategoryId&&e.subcategoryId!==filters.subcategoryId)return false
     const category=workspace.categories.items.find(c=>c.id===e.categoryId)
     const method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
-    const haystack=normalizeTitle([e.title,e.note,category?.name,category?.children.find(c=>c.id===e.subcategoryId)?.name,method?.name].join(' '))
+    const haystack=normalizeTitle([e.title,e.note,workspace.trips.items.find(t=>t.id===e.tripId)?.name,category?.name,category?.children.find(c=>c.id===e.subcategoryId)?.name,method?.name].join(' '))
     return words.every(word=>haystack.includes(word))
   }))
 }
@@ -122,10 +126,10 @@ export function monthsInRange(start:string,end:string){
 }
 export function csvText(entries:Entry[],workspace:Workspace){
   const cell=(value:unknown)=>'"'+String(value??'').replace(/^[\s\uFEFF]*[=+@-]/,match=>"'"+match).replace(/"/g,'""')+'"'
-  const lines=[['วันที่ (ค.ศ.)','รายการ','ประเภท','หมวดหมู่','หมวดหมู่ย่อย','จำนวนเงิน (บาท)','สถานะ','วิธีชำระ','หมายเหตุ','ลักษณะกระแสเงินสด','รหัสแผน','บัตรเครดิต','วันครบกำหนดบัตร']]
+  const lines=[['วันที่ (ค.ศ.)','รายการ','ประเภท','หมวดหมู่','หมวดหมู่ย่อย','จำนวนเงิน (บาท)','สถานะ','วิธีชำระ','หมายเหตุ','ลักษณะกระแสเงินสด','รหัสแผน','บัตรเครดิต','วันครบกำหนดบัตร','tripId','ชื่อทริป']]
   for(const e of entries){
     const cat=workspace.categories.items.find(c=>c.id===e.categoryId),method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
-    lines.push([e.date,e.title,e.type==='income'?'รายรับ':'รายจ่าย',cat?.name??e.categoryId,cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',minorInput(e.amountMinor),e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',method?.name??'',e.note,e.treatment,e.occurrenceId??'',e.cardId?method?.name??e.cardId:'',e.cardDue??''])
+    lines.push([e.date,e.title,e.type==='income'?'รายรับ':'รายจ่าย',cat?.name??e.categoryId,cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',minorInput(e.amountMinor),e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',method?.name??'',e.note,e.treatment,e.occurrenceId??'',e.cardId?method?.name??e.cardId:'',e.cardDue??'',e.tripId??'',workspace.trips.items.find(t=>t.id===e.tripId)?.name??''])
   }
   return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n')
 }

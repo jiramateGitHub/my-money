@@ -23,6 +23,10 @@ export const methodSchema = z.object({
   id,name,kind:z.enum(methodKinds),provider:z.string().trim().max(100),color,sortOrder:order,archived:z.boolean(),
   card:z.object({limitMinor:minor.nullable(),cutDay:day,payDay:day}).optional(),
 }).refine(item => (item.kind==='credit') === Boolean(item.card), 'บัตรเครดิตต้องมีข้อมูลรอบบิล')
+export const tripSchema=z.object({id,name,startDate:date.nullable(),archived:z.boolean()})
+export const tripsSchema=z.object({...meta,items:z.array(tripSchema).max(500)})
+export type Trip=z.infer<typeof tripSchema>
+export const tripLabel=(trip:Trip)=>trip.name+(trip.startDate?' · '+trip.startDate:'')+(trip.archived?' (เก็บถาวร)':'')
 export const categoriesSchema = z.object({...meta,items:z.array(categorySchema).max(200)})
 export const methodsSchema = z.object({...meta,items:z.array(methodSchema).max(100)})
 export const preferencesSchema = z.object({...meta,locale:z.literal('th-TH'),currency:z.literal('THB'),timezone:z.literal('Asia/Bangkok'),forecastMonths:z.union([z.literal(6),z.literal(12)])})
@@ -34,7 +38,7 @@ export const financeSchema = z.object({
   livingMinor:minor,otherMinor:minor,targetMinor:minor,categoryBudgets:z.record(id,minor),
   openingCashMinor:minor.nullable(),openingMonth:month,
 }).refine(value=>Object.values(value.categoryBudgets).reduce((a,b)=>a+b,0)<=value.livingMinor,'งบหมวดรวมต้องไม่เกินงบใช้จ่ายทั่วไป')
-export const schemas={profile:profileSchema,categories:categoriesSchema,methods:methodsSchema,preferences:preferencesSchema,finance:financeSchema}
+export const schemas={profile:profileSchema,categories:categoriesSchema,methods:methodsSchema,trips:tripsSchema,preferences:preferencesSchema,finance:financeSchema}
 export type Workspace = {[K in keyof typeof schemas]:z.infer<(typeof schemas)[K]>}
 export type Category=z.infer<typeof categorySchema>
 export type PaymentMethod=z.infer<typeof methodSchema>
@@ -45,6 +49,7 @@ export const methodLabels:Record<PaymentMethod['kind'],string>={cash:'เงิ�
 const normalize=(value:string)=>value.normalize('NFKC').trim().toLocaleLowerCase('th-TH')
 function unique(values:string[],message:string){if(new Set(values).size!==values.length)throw new Error(message)}
 export function validateMasters(data: Workspace) {
+  unique(data.trips.items.map(t=>t.id),'รหัสทริปซ้ำ')
   const cats=data.categories.items
   unique(cats.map(c=>c.id),'รหัสหมวดหมู่ซ้ำ')
   unique(cats.map(c=>c.type+':'+normalize(c.name)),'ชื่อหมวดหมู่ซ้ำ')
@@ -66,7 +71,7 @@ export function validateMasters(data: Workspace) {
   unique(data.methods.items.map(m=>normalize(m.name)),'ชื่อวิธีชำระซ้ำ')
 }
 export function parseWorkspace(raw: Record<WorkspaceKey, unknown>):Workspace {
-  const data={profile:profileSchema.parse(raw.profile),categories:categoriesSchema.parse(raw.categories),methods:methodsSchema.parse(raw.methods),preferences:preferencesSchema.parse(raw.preferences),finance:financeSchema.parse(raw.finance)}
+  const data={profile:profileSchema.parse(raw.profile),categories:categoriesSchema.parse(raw.categories),methods:methodsSchema.parse(raw.methods),trips:tripsSchema.parse(raw.trips),preferences:preferencesSchema.parse(raw.preferences),finance:financeSchema.parse(raw.finance)}
   validateMasters(data)
   return data
 }
@@ -89,6 +94,7 @@ export function seedWorkspace(monthValue=currentMonth()):Workspace {
       category('other','อื่น ๆ','expense','📦','#64748b',8,'other'),
     ]},
     methods:{...metadata,items:[{id:'cash',name:'เงินสด',kind:'cash',provider:'',color:'#10b981',sortOrder:0,archived:false},{id:'bank',name:'โอนเงิน',kind:'bank',provider:'',color:'#6366f1',sortOrder:1,archived:false}]},
+    trips:{...metadata,items:[]},
     preferences:{...metadata,locale:'th-TH',currency:'THB',timezone:'Asia/Bangkok',forecastMonths:12},
     finance:{...metadata,effectiveMonth:monthValue,salaryMinor:0,salaryDay:1,salaryCategoryId:'salary',extraMinor:0,extraDay:1,extraCategoryId:'extra',additions:[],livingMinor:0,otherMinor:0,targetMinor:0,categoryBudgets:{},openingCashMinor:null,openingMonth:monthValue},
   })
@@ -102,6 +108,7 @@ export function validateChange(data:Workspace,change:Change):Workspace {
       if(!item||item.type!==previous.type||item.purpose!==previous.purpose||previous.children.some(c=>!item.children.some(n=>n.id===c.id)))throw new Error('ห้ามลบหรือเปลี่ยนประเภทหมวดเดิม ให้ใช้เก็บถาวร')
     }
   }
+  if(change.key==='trips'&&data.trips.items.some(t=>!next.trips.items.some(n=>n.id===t.id)))throw Error('ห้ามลบทริป ให้ใช้เก็บถาวร')
   if(change.key==='methods'){
     for(const previous of data.methods.items){
       const item=next.methods.items.find(m=>m.id===previous.id)

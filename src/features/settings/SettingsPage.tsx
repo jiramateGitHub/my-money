@@ -9,8 +9,8 @@ import { queryClient } from '../../lib/queryClient'
 import { bangkokToday, currentMonth, monthLabel } from '../../lib/dates'
 import { minorInput, money, parseMinor } from '../../lib/money'
 import { saveWorkspace } from './repository'
-import { methodKinds, methodLabels, validateChange } from './schema'
-import type { Category, Change, Finance, PaymentMethod, Workspace } from './schema'
+import { methodKinds, methodLabels, validateChange,tripLabel } from './schema'
+import type { Category, Change, Finance, PaymentMethod, Workspace,Trip } from './schema'
 import { workspaceKey } from './useWorkspace'
 
 const DataPanel=lazy(()=>import('../data/DataPanel'))
@@ -111,7 +111,15 @@ function PreferencesEditor({data,save,onClose}:{data:Workspace;save:Save;onClose
     <p className="muted small">ภาษาไทย · THB · เวลา Asia/Bangkok</p>
   </Editor>
 }
-type Edit={kind:'category';value:Category;isNew:boolean}|{kind:'method';value:PaymentMethod;isNew:boolean}|{kind:'finance'|'preferences'}
+function TripEditor({value,data,save,onClose}:{value:Trip;data:Workspace;save:Save;onClose:()=>void}){
+ const [draft,setDraft]=useState(value)
+ return <Editor title="จัดการทริป" description="วันที่อ้างอิงใช้แยกทริปชื่อซ้ำ ไม่จำกัดวันที่รายจ่าย" onClose={onClose} onSave={()=>save({key:'trips',value:{...data.trips,items:replace(data.trips.items,draft)}})}>
+ <label className="field">ชื่อทริป<input required maxLength={100} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+ <label className="field">วันที่อ้างอิง (ไม่บังคับ)<input type="date" value={draft.startDate??''} onChange={e=>setDraft({...draft,startDate:e.target.value||null})}/></label>
+ <label className="checkline"><input type="checkbox" checked={draft.archived} onChange={e=>setDraft({...draft,archived:e.target.checked})}/>เก็บถาวร</label>
+ </Editor>
+}
+type Edit={kind:'trip';value:Trip}|{kind:'category';value:Category;isNew:boolean}|{kind:'method';value:PaymentMethod;isNew:boolean}|{kind:'finance'|'preferences'}
 export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:string;data:Workspace;refreshedAt:number;refresh:()=>void;refreshing:boolean}){
   const [edit,setEdit]=useState<Edit|null>(null)
   const [showArchived,setShowArchived]=useState(false)
@@ -137,6 +145,7 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
           <div className="master-list">{ordered(data.methods.items.filter(m=>showArchived||!m.archived)).map(method=><div className="master-row" key={method.id}><span className="category-icon" style={{background:method.color+'1a',color:method.color}}>{method.kind==='credit'?<CreditCard size={19}/>:<Wallet size={19}/>}</span><div className="master-name"><strong>{method.name}</strong><p className="small muted">{methodLabels[method.kind]}{method.provider?' · '+method.provider:''}{method.card?' · ตัด '+method.card.cutDay+' / จ่าย '+method.card.payDay:''}</p>{method.archived&&<span className="tag">เก็บถาวร</span>}</div><button className="icon-button" type="button" aria-label={'แก้ไข '+method.name} onClick={()=>setEdit({kind:'method',value:method,isNew:false})} disabled={refreshing}><Pencil size={17}/></button></div>)}</div>
           {activeMethods.length===0&&<p className="small muted">ยังไม่มีวิธีชำระที่ใช้งาน</p>}
         </section>
+        <section className="panel"><div className="panel-head"><h2>ทริป</h2><button type="button" className="button compact" disabled={refreshing} onClick={()=>setEdit({kind:'trip',value:{id:crypto.randomUUID(),name:'',startDate:null,archived:false}})}><Plus size={17}/>เพิ่ม</button></div><p className="small muted">เลือกทริปได้เมื่อบันทึกรายจ่าย ไม่บังคับ</p><div className="master-list">{data.trips.items.filter(t=>showArchived||!t.archived).map(t=><div className="master-row" key={t.id}><div className="master-name"><strong>{tripLabel(t)}</strong></div><button type="button" className="icon-button" disabled={refreshing} aria-label={'แก้ไข '+tripLabel(t)} onClick={()=>setEdit({kind:'trip',value:t})}><Pencil size={17}/></button></div>)}</div>{!data.trips.items.length&&<p className="small muted">ยังไม่มีทริป</p>}</section>
       </div>
       <div className="settings-stack">
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Wallet size={20}/></span><div><h2>รายได้และงบประมาณ</h2><p className="small muted">เริ่มใช้ {monthLabel(data.finance.effectiveMonth)}</p></div></div><button className="icon-button" aria-label="แก้ไขรายได้และงบประมาณ" onClick={()=>setEdit({kind:'finance'})} disabled={refreshing}><Pencil size={17}/></button></div>
@@ -148,6 +157,7 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
         <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2><p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p><Link className="button wide" to="/reports">เปิดรายงาน</Link></section><Suspense fallback={<section className="panel state-box">กำลังโหลดเครื่องมือจัดการข้อมูล…</section>}><DataPanel uid={uid} workspace={data}/></Suspense>
       </div>
     </div>
+    {edit?.kind==='trip'&&<TripEditor value={edit.value} data={data} save={save} onClose={close}/>}
     {edit?.kind==='category'&&<CategoryEditor value={edit.value} isNew={edit.isNew} data={data} save={save} onClose={close}/>}
     {edit?.kind==='method'&&<MethodEditor value={edit.value} isNew={edit.isNew} data={data} save={save} onClose={close}/>}
     {edit?.kind==='finance'&&<FinanceEditor data={data} save={save} onClose={close}/>}

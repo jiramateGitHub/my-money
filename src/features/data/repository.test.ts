@@ -27,7 +27,7 @@ vi.mock('firebase/firestore',async importOriginal=>{
  runTransaction:async(_db:unknown,callback:(tx:unknown)=>Promise<unknown>)=>{
    const writes:(()=>void)[]=[]
    store.attempt++
-   const result=await callback({get:async(ref:Ref)=>{if(writes.length)throw Error('reads before writes');return snap(ref.path)},set:(ref:Ref,value:Record<string,unknown>)=>writes.push(()=>{store.docs.set(ref.path,value);store.writes++})})
+   const result=await callback({get:async(ref:Ref)=>{if(writes.length)throw Error('reads before writes');return snap(ref.path)},set:(ref:Ref,value:Record<string,unknown>)=>writes.push(()=>{store.docs.set(ref.path,value);store.writes++}),update:(ref:Ref,value:Record<string,unknown>)=>writes.push(()=>{store.docs.set(ref.path,{...store.docs.get(ref.path),...value});store.writes++})})
    if(store.fail===store.attempt)throw Error('simulated batch failure')
    store.maxBatch=Math.max(store.maxBatch,writes.length);writes.forEach(w=>w());return result
  }}
@@ -59,6 +59,20 @@ describe('data repository (mock SDK only)',()=>{
   const preview=await previewImport(rows,{'อาหาร':'food'},ws,[],'2026-12-10')
   store.fail=2;await expect(importRows(uid,preview,ws,()=>{})).rejects.toThrow();expect(store.writes).toBe(100)
   store.fail=0;expect(await importRows(uid,preview,ws,()=>{})).toBe(1);expect(await importRows(uid,preview,ws,()=>{})).toBe(0);expect(store.writes).toBe(101)
+ })
+ it('creates trip masters atomically and resumes after interrupted import',async()=>{
+  const input:SourceRow[]=Array.from({length:101},(_,i)=>({row:i+9,sourceId:'trip-row-'+i,date:'2026-12-01',title:'QA trip '+i,category:'อาหาร',status:'จ่ายแล้ว',amount:'1',note:'',tripId:i<100?'trip-one':'trip-two',tripName:'QA trip',tripStartDate:i<100?'2026-12-01':'2026-12-02'}))
+  const rows=await previewImport(input,{'อาหาร':'food'},ws,[],'2026-12-10')
+  store.fail=2
+  await expect(importRows(uid,rows,ws,()=>{})).rejects.toThrow()
+  const first=await readBackup(uid)
+  expect(first.transactions).toHaveLength(100);expect(first.workspace.trips.items.map(t=>t.id)).toEqual(['trip-one'])
+  store.fail=0
+  expect(await importRows(uid,rows,first.workspace,()=>{})).toBe(1)
+  const final=await readBackup(uid)
+  expect(final.workspace.trips.items.map(t=>t.id)).toEqual(['trip-one','trip-two'])
+  expect(final.transactions.filter(e=>e.tripId==='trip-two')).toHaveLength(1)
+  expect(await importRows(uid,rows,final.workspace,()=>{})).toBe(0)
  })
  it('rejects import if workspace revision changed',async()=>{
   const rows=await previewImport([{row:9,sourceId:'qa',date:'2026-12-01',title:'QA_TEST',category:'อาหาร',status:'จ่ายแล้ว',amount:'1',note:''}],{'อาหาร':'food'},ws,[],'2026-12-10')

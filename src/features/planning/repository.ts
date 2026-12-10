@@ -162,7 +162,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
           updateEntry({...pending,amountMinor:pending.amountMinor-amount},pending)
         }
         const useOld=!(pending&&amount<pending.amountMinor)?source:undefined
-        const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending,note:source?.note??'',importKey:useOld?.importKey??null})
+        const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending,note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
         updateEntry({...auditNew(),...fields,id:useOld?.id??command.id,deletedAt:null},useOld)
       }
     }

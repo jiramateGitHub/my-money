@@ -10,6 +10,16 @@ describe('workspace master/config integrity', () => {
     expect(data.methods.items.every(m=>m.kind!=='credit')).toBe(true)
     expect(parseWorkspace(data)).toEqual(data)
   })
+  it('keeps trip IDs, permits duplicate names and archives instead of deleting',()=>{
+    const data=seedWorkspace('2026-12')
+    const one={id:'one',name:'QA',startDate:'2026-01-01',archived:false}
+    const two={...one,id:'two',startDate:'2026-02-01'}
+    const next=validateChange(data,{key:'trips',value:{...data.trips,items:[one,two]}})
+    expect(next.trips.items).toHaveLength(2)
+    expect(()=>validateChange(next,{key:'trips',value:{...next.trips,items:[one]}})).toThrow()
+    expect(()=>validateChange(data,{key:'trips',value:{...data.trips,items:[one,one]}})).toThrow()
+    expect(validateChange(next,{key:'trips',value:{...next.trips,items:[{...one,archived:true},two]}}).trips.items[0].archived).toBe(true)
+  })
   it('allows custom categories and children',()=>{
     const data=seedWorkspace('2026-12')
     const item={...data.categories.items[2],id:'custom',name:'ร้านกาแฟ',children:[{id:'drink',name:'เครื่องดื่ม',archived:false,sortOrder:0}]}

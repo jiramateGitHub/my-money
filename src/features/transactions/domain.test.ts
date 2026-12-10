@@ -17,6 +17,19 @@ function entry(changes:Partial<EntryDraft>={},id='a'):Entry{
 }
 describe('transaction rules',()=>{
   it('creates ordinary fields and preserves integer amounts',()=>{const e=entry();expect(e.month).toBe('2026-12');expect(e.amountMinor).toBe(6500);expect(e.planningRelevant).toBe(false);expect(transactionSchema.parse(e)).toEqual(e)})
+  it('assigns trips optionally and filters by stable ID',()=>{
+    const ws=workspace()
+    ws.trips.items=[{id:'a',name:'QA trip',startDate:null,archived:false},{id:'b',name:'QA trip',startDate:null,archived:false}]
+    const first={...entry(),...makeFields(draft({tripId:'a'}),ws,undefined,today)}
+    const second={...entry({},'b'),...makeFields(draft({tripId:'b'}),ws,undefined,today)}
+    const plain=entry({},'c')
+    const f={start:'2026-12-01',end:today,type:'',status:'',categoryId:'',subcategoryId:'',search:'',tripId:'a'}
+    expect(filterEntries([first,second,plain],f,ws)).toEqual([first])
+    expect(filterEntries([first,second,plain],{...f,tripId:':none'},ws)).toEqual([plain])
+    expect(filterEntries([first,second,plain],{...f,tripId:'',search:'QA trip'},ws)).toHaveLength(2)
+    expect(repeatDraft(first,ws,today).tripId).toBeUndefined()
+    expect(()=>makeFields(draft({tripId:'missing'}),ws,undefined,today)).toThrow()
+  })
   it('rejects zero and negative amounts',()=>{for(const amountMinor of [0,-1])expect(()=>entry({amountMinor})).toThrow()})
   it('rejects future settled, permits pending',()=>{expect(()=>entry({date:'2026-12-10'})).toThrow();expect(entry({date:'2026-12-10',status:'pending'}).planningRelevant).toBe(true)})
   it('rejects invalid dates and category type',()=>{expect(()=>entry({date:'2026-02-30'})).toThrow();expect(()=>entry({type:'income'})).toThrow()})

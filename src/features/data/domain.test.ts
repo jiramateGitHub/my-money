@@ -31,7 +31,7 @@ describe('backup / non-destructive restore',()=>{
  it('restores only missing docs, allows identical retry',()=>{const b=backup([row()]);expect(restorePreview(b,backup()).map(r=>r.path)).toEqual(['transactions/one']);expect(restorePreview(b,b)).toEqual([])})
  it('rejects conflicting and extraneous target documents',()=>{const e=row();expect(()=>restorePreview(backup([e]),backup([{...e,amountMinor:2}]))).toThrow();expect(()=>restorePreview(backup(),backup([e]))).toThrow()})
  it('allows changed config only on pristine bootstrap',()=>{const b=backup();b.workspace={...ws,finance:{...ws.finance,salaryMinor:1000}};expect(restorePreview(b,backup()).map(r=>r.path)).toEqual(['configs/finance']);expect(()=>restorePreview(b,backup([row()]))).toThrow()})
- it('does not include duplicate planning entries in serialized backup',()=>{const b=backup();b.planning.entries=[row()];expect(JSON.parse(serializeBackup(b)).planning).not.toHaveProperty('entries');expect(backupRows(b).length).toBe(5)})
+ it('does not include duplicate planning entries in serialized backup',()=>{const b=backup();b.planning.entries=[row()];expect(JSON.parse(serializeBackup(b)).planning).not.toHaveProperty('entries');expect(backupRows(b).length).toBe(6)})
 })
 describe('prepared expense import',()=>{
  it('suggests only existing active matching expense categories',()=>{
@@ -48,8 +48,18 @@ describe('prepared expense import',()=>{
   expect((await previewImport([second],{'อาหาร':'food'},ws,[{...a,id:'manual',importKey:null}],today))[0].fields).toBeUndefined()
   expect((await previewImport([first,{...first,row:11}],{'อาหาร':'food'},ws,[],today)).filter(r=>r.fields)).toHaveLength(1)
  })
- it('reads the distinct-record marker and trip note from prepared CSV',()=>{
-  const [r]=tripRows('วันที่,รายการ,หมวดหมู่,สถานะ,จำนวนเงิน,transactionIds,ชื่อทริป,ยืนยันแยกรายการ\n2026-12-01,QA,อาหาร,จ่ายแล้ว,1.00,id,QA trip,ใช่')
-  expect(r.allowSameFingerprint).toBe(true);expect(r.note).toBe('ทริป: QA trip')
+ it('rejects inconsistent trip identity and missing backup reference',async()=>{
+  const one={...source,tripId:'trip-one',tripName:'QA',tripStartDate:'2026-12-01'}
+  await expect(previewImport([one,{...one,sourceId:'other',tripName:'different'}],{'อาหาร':'food'},ws,[],today)).rejects.toThrow()
+  const [r]=await previewImport([one],{'อาหาร':'food'},ws,[],today)
+  expect(r.fields?.tripId).toBe('trip-one');expect(r.fields?.note).toBe(source.note)
+  expect(()=>validateBackup(backup([row('one',r.fields)]),today)).toThrow()
+  const b=backup([row('one',r.fields)])
+  b.workspace={...ws,trips:{...ws.trips,items:[{id:'trip-one',name:'QA',startDate:'2026-12-01',archived:false}]}}
+  expect(canonical(parseBackup(serializeBackup(b)))).toBe(canonical(b))
+ })
+ it('reads the distinct-record marker and structured trip from prepared CSV',()=>{
+  const [r]=tripRows('วันที่,รายการ,หมวดหมู่,สถานะ,จำนวนเงิน,transactionIds,ชื่อทริป,tripId,ยืนยันแยกรายการ\n2026-12-01,QA,อาหาร,จ่ายแล้ว,1.00,id,QA trip,trip-1,ใช่')
+  expect(r.allowSameFingerprint).toBe(true);expect(r.note).toBe('');expect(r.tripId).toBe('trip-1');expect(r.tripName).toBe('QA trip')
  })
 })
