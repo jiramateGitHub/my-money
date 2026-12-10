@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect,useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link,NavLink,useLocation } from 'react-router-dom'
 import { Wallet,LayoutDashboard,List,CalendarDays,ChartColumn,Settings,LogOut,ChevronRight,Plus } from 'lucide-react'
@@ -7,6 +7,8 @@ const navigation=[{path:'/',label:'ภาพรวม',icon:LayoutDashboard},{pa
 function Brand(){return <NavLink className="brand" to="/"><span className="brand-icon"><Wallet size={22}/></span><span>My Money<small>Personal Finance</small></span></NavLink>}
 export function Shell({children,accountEmail=''}:{children:ReactNode;accountEmail?:string}){
   const location=useLocation()
+  // A new route starts at its heading; query-only changes (e.g. add dialog) keep position.
+  useLayoutEffect(()=>{window.scrollTo(0,0)},[location.pathname])
   const current=navigation.find(item=>item.path===location.pathname)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')

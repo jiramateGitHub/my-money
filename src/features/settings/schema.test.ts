@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { seedWorkspace, validateChange, parseWorkspace } from './schema'
+import { seedWorkspace, validateChange, parseWorkspace, tripLabel } from './schema'
 
 describe('workspace master/config integrity', () => {
   it('seeds only zero/default finance assumptions and no transaction history', () => {
@@ -19,6 +19,13 @@ describe('workspace master/config integrity', () => {
     expect(()=>validateChange(next,{key:'trips',value:{...next.trips,items:[one]}})).toThrow()
     expect(()=>validateChange(data,{key:'trips',value:{...data.trips,items:[one,one]}})).toThrow()
     expect(validateChange(next,{key:'trips',value:{...next.trips,items:[{...one,archived:true},two]}}).trips.items[0].archived).toBe(true)
+  })
+  it('shows trip reference dates in the app Thai Gregorian format without changing the stored ID/date',()=>{
+    const trip={id:'trip',name:'QA',startDate:'2026-01-01',archived:false}
+    expect(tripLabel(trip)).toBe('QA · 1 ม.ค. 2026')
+    expect(tripLabel({...trip,startDate:null})).toBe('QA')
+    expect(tripLabel({...trip,archived:true})).toBe('QA · 1 ม.ค. 2026 (เก็บถาวร)')
+    expect(trip.startDate).toBe('2026-01-01')
   })
   it('allows custom categories and children',()=>{
     const data=seedWorkspace('2026-12')

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { currentMonth } from '../../lib/dates'
+import { currentMonth,dateLabel } from '../../lib/dates'
 
 const name = z.string().trim().min(1,'กรุณาระบุชื่อ').max(100)
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/)
@@ -26,7 +26,7 @@ export const methodSchema = z.object({
 export const tripSchema=z.object({id,name,startDate:date.nullable(),archived:z.boolean()})
 export const tripsSchema=z.object({...meta,items:z.array(tripSchema).max(500)})
 export type Trip=z.infer<typeof tripSchema>
-export const tripLabel=(trip:Trip)=>trip.name+(trip.startDate?' · '+trip.startDate:'')+(trip.archived?' (เก็บถาวร)':'')
+export const tripLabel=(trip:Trip)=>trip.name+(trip.startDate?' · '+dateLabel(trip.startDate):'')+(trip.archived?' (เก็บถาวร)':'')
 export const categoriesSchema = z.object({...meta,items:z.array(categorySchema).max(200)})
 export const methodsSchema = z.object({...meta,items:z.array(methodSchema).max(100)})
 export const preferencesSchema = z.object({...meta,locale:z.literal('th-TH'),currency:z.literal('THB'),timezone:z.literal('Asia/Bangkok'),forecastMonths:z.union([z.literal(6),z.literal(12)])})
