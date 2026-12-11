@@ -830,7 +830,16 @@ Owner approved all three phases from the read-only UI/UX audit (`handoff/2026-12
 
 Validation: automated domain/regression and presentation-date tests, TypeScript, lint, production build; browser visual acceptance remains pending. Codex should verify all five routes at 320/390/768/1024/1440 px against audit IDs, including navigation/Back, collapsed filter state, trip clear/select, keyboard interaction, long values, forecast zero/negative bars, actual card/plan table states where available. Mobile navigation retains four destinations and the add button; Reports is accessed through existing shortcuts rather than adding a new tab. Do not change private data during UI QA; use a separate test account and explicit approval for writes. No commit, push, deployment or Firebase change by the implementation agent.
 
-### 16.13 Official references
+### 16.13 Post-release: compact ledger and entry defaults (2026-12-11)
+
+Owner approved a focused UX iteration after the previous browser acceptance. Prior responsive review confirmed no document overflow at 320/390 px following the narrow topbar fix; the populated plan-versus-paid report table remains a known QA limitation.
+
+- Transactions ledger uses compact rows: title and signed amount first, date/category and status second on mobile, optional trip/payment/card due/loan/linked metadata below when relevant. Desktop retains columns and category icon; narrow mobile prioritizes text space. Existing edit, delete and planning-link actions are available through one accessible inline row disclosure, expanded one row at a time, with 44 px controls and no new mutation path. Filtering and pagination remain unchanged, collapsed by default. Full text can wrap; amounts, statuses and linked-payment restrictions are preserved.
+- Entry editor sorts selectable active trips by reference date descending, undated last, stable name/ID tie-break; original archived trip stays selectable at the end on edit. No-trip option remains first, no implicit trip assignment. ISO search metadata retained; only presentation order changes.
+- Fresh income/expense defaults to the active bank transfer master (prefer existing bank ID, then exact Thai transfer name of bank kind); if unavailable, leave method unspecified. Editing and repeat retain the stored/copied method including null. Type changes preserve valid ordinary choices; selecting credit treatment requires explicit card selection, leaving card treatment restores transfer when available. Existing date/status restrictions remain. User can change or clear the default. No new master creation, stored schema change, import change, finance calculation or query.
+- Added four focused unit tests for draft defaults, edit/repeat preservation, card transitions and trip order. Browser review should measure representative row heights at 320/390/768/1024/1440, verify text wrapping and action disclosure, check all form paths without writing real data, and compare against prior UI. No new feature or deployment.
+
+### 16.14 Official references
 
 Checked 2026-12-09; verify versions/limits at implementation:
 - https://vite.dev/guide/

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueries, useMutation } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, Pencil, Plus, RefreshCw, Search, Trash2, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Wallet } from 'lucide-react'
 import { queryClient } from '../../lib/queryClient'
 import { currentMonth, dateAt, dateLabel, shiftMonth } from '../../lib/dates'
 import { dataError, errorCode } from '../../lib/errors'
@@ -32,6 +32,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [historyPrevious,setHistoryPrevious]=useState(false)
   const [shown,setShown]=useState(pageSize)
   const [notice,setNotice]=useState('')
+  const [expandedRow,setExpandedRow]=useState<string|null>(null)
   const activeEditor=editing??(params.has('add')?{type:params.get('add')==='income'?'income':'expense'} as Editing:null)
   const closeEditor=()=>{setEditing(null);if(params.has('add'))setParams({}, {replace:true})}
   const openEditor=(type:Entry['type'],original?:Entry)=>{setNotice('');setEditing({type,original})}
@@ -71,7 +72,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     },
   })
   async function save(change:EntryChange){await mutation.mutateAsync(change)}
-  function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize)}
+  function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize);setExpandedRow(null)}
   function selectMonth(month:string){const next=monthRange(month);setRange(next);setRangeMode('month');setRangeError('');patch(next)}
   function applyRange(){
     try{
@@ -80,7 +81,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       patch(range);setRangeError('')
     }catch(error){setRangeError(dataError(error))}
   }
-  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setShown(pageSize)}
+  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setShown(pageSize);setExpandedRow(null)}
   function download(){
     const url=URL.createObjectURL(new Blob([csvText(visible,workspace)],{type:'text/csv;charset=utf-8'}))
     const link=document.createElement('a');link.href=url;link.download='my-money-'+filters.start+'_'+filters.end+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
@@ -105,11 +106,33 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       </div>
       <section className="panel ledger-panel"><div className="panel-head"><div><h2>รายการบันทึก</h2><p className="small muted" role="status">{visible.length} รายการ · ซื้อผ่านบัตร {money(totals.cardPurchases)}</p><p className="small muted">รอรับ {money(totals.pendingIncome)} · รอจ่าย {money(totals.pendingExpense)}</p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
       {!visible.length?<div className="state-box"><Wallet size={28}/><h3>ไม่พบรายการ</h3><p>เพิ่มรายการใหม่หรือปรับตัวกรอง</p></div>:<div className="ledger-list">
-        <div className="ledger-row ledger-header" aria-hidden="true"><span>วันที่</span><span>รายการ / หมวดหมู่</span><span>สถานะ</span><span>จำนวนเงิน</span><span>จัดการ</span></div>
+        <div className="ledger-row ledger-header" aria-hidden="true"><span>วันที่</span><span>รายการ / หมวดหมู่</span><span>จำนวนเงิน</span><span>สถานะ</span><span className="ledger-action-heading">จัดการ</span></div>
         {visible.slice(0,shown).map(entry=>{
           const category=workspace.categories.items.find(c=>c.id===entry.categoryId),method=workspace.methods.items.find(m=>m.id===entry.paymentMethodId)
           const child=category?.children.find(c=>c.id===entry.subcategoryId)
-          return <article className="ledger-row" key={entry.id}><div className="ledger-date small muted">{dateLabel(entry.date)}</div><div className="ledger-name"><span className="category-icon" style={{background:(category?.color??'#6366f1')+'1a'}}>{category?.icon??'📦'}</span><div><strong>{entry.title}</strong><p className="small muted">{category?.name??entry.categoryId}{child?' / '+child.name:''}{method?' · '+method.name:''}</p>{entry.tripId&&<p className="small muted">ทริป: {workspace.trips.items.find(t=>t.id===entry.tripId)?.name??entry.tripId}</p>}{entry.treatment==='cardPurchase'&&<p className="small muted">ซื้อผ่านบัตร · ครบกำหนด {entry.cardDue?dateLabel(entry.cardDue):'–'}</p>}{entry.treatment==='loanProceeds'&&<p className="small muted">เงินกู้ที่ได้รับ</p>}{linked(entry)?<Link className="small plan-link" to={"/planning?occurrence="+encodeURIComponent(entry.occurrenceId??entry.statementId??"")}>จัดการยอดชำระที่เชื่อมแผน</Link>:entry.treatment==="ordinary"&&<Link className="small plan-link" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}</div></div><span className={'tag ledger-status '+(entry.status==='pending'?'pending-tag':'settled-tag')}>{entry.status==='pending'?'รอดำเนินการ':'เสร็จสิ้น'}</span><strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong><div className="row-actions"><button className="icon-button" type="button" aria-label={'แก้ไข '+entry.title} disabled={linked(entry)||mutation.isPending} onClick={()=>openEditor(entry.type,entry)}><Pencil size={17}/></button><button className="icon-button danger" type="button" aria-label={'ลบ '+entry.title} disabled={linked(entry)||mutation.isPending} onClick={()=>{setNotice('');setDeleting(entry)}}><Trash2 size={17}/></button></div></article>
+          const trip=workspace.trips.items.find(t=>t.id===entry.tripId)
+          const isLinked=linked(entry),expanded=expandedRow===entry.id,actionsId='ledger-actions-'+entry.id
+          return <article className={'ledger-row compact-ledger-row'+(expanded?' expanded':'')} key={entry.id}>
+            <div className="ledger-date small muted">{dateLabel(entry.date)}</div>
+            <div className="ledger-name">
+              <span className="category-icon" aria-hidden="true" style={{background:(category?.color??'#6366f1')+'1a'}}>{category?.icon??'📦'}</span>
+              <div className="ledger-copy">
+                <strong className="ledger-title">{entry.title}</strong>
+                <p className="ledger-meta"><span className="ledger-mobile-date">{dateLabel(entry.date)} · </span>{category?.name??entry.categoryId}{child?' / '+child.name:''}</p>
+                {(entry.tripId||method||entry.treatment!=='ordinary'||isLinked)&&<p className="ledger-meta ledger-extra">{[entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',method?.name,entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='loanProceeds'?'เงินกู้ที่ได้รับ':'',isLinked?'เชื่อมแผนแล้ว':''].filter(Boolean).join(' · ')}</p>}
+              </div>
+            </div>
+            <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>
+            <span className={'tag ledger-status '+(entry.status==='pending'?'pending-tag':'settled-tag')}>{entry.status==='pending'?'รอดำเนินการ':'เสร็จสิ้น'}</span>
+            <button className="icon-button ledger-manage" type="button" aria-label={'จัดการ '+entry.title} title="จัดการรายการ" aria-expanded={expanded} aria-controls={expanded?actionsId:undefined} onClick={()=>setExpandedRow(expanded?null:entry.id)}><MoreHorizontal size={20}/></button>
+            {expanded&&<div className="ledger-action-panel" id={actionsId}>
+              {isLinked?<Link className="button compact" to={"/planning?occurrence="+encodeURIComponent(entry.occurrenceId??entry.statementId??"")}>จัดการยอดชำระที่เชื่อมแผน</Link>:<>
+                <button className="button compact" type="button" aria-label={'แก้ไข '+entry.title} disabled={mutation.isPending} onClick={()=>openEditor(entry.type,entry)}><Pencil size={16}/>แก้ไข</button>
+                <button className="button compact danger" type="button" aria-label={'ลบ '+entry.title} disabled={mutation.isPending} onClick={()=>{setNotice('');setDeleting(entry)}}><Trash2 size={16}/>ลบ</button>
+                {entry.treatment==='ordinary'&&<Link className="button compact" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}
+              </>}
+            </div>}
+          </article>
         })}
         {shown<visible.length&&<button className="button wide" type="button" onClick={()=>setShown(old=>old+pageSize)}>แสดงเพิ่ม ({visible.length-shown} รายการ)</button>}
       </div>}
