@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useQueries, useMutation } from '@tanstack/react-query'
+import { useQuery, useQueries, useMutation } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Wallet } from 'lucide-react'
 import { queryClient } from '../../lib/queryClient'
@@ -13,12 +13,13 @@ import { tripLabel } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
 import { cashTotals, csvText, filterEntries, linked, monthsInRange } from './domain'
 import type { Entry, Filters } from './domain'
-import { loadMonth, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
+import { loadMonth, loadTripEntries, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
 import type { EntryChange } from './repository'
 import { EntryEditor } from './EntryEditor'
 
 const monthRange=(month:string)=>({start:month+'-01',end:dateAt(month,31)})
 const defaults=():Filters=>({...monthRange(currentMonth()),search:'',type:'',status:'',categoryId:'',subcategoryId:'',tripId:''})
+const isSpecificTrip=(tripId?:string)=>!!tripId&&tripId!==':none'
 const pageSize=50
 type Editing={type:Entry['type'];original?:Entry}
 export default function TransactionsPage({uid,workspace}:{uid:string;workspace:Workspace}){
@@ -27,6 +28,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [range,setRange]=useState(()=>monthRange(currentMonth()))
   const [rangeMode,setRangeMode]=useState<'month'|'custom'>('month')
   const [rangeError,setRangeError]=useState('')
+  const [useTripDateRange,setUseTripDateRange]=useState(false)
   const [editing,setEditing]=useState<Editing|null>(null)
   const [deleting,setDeleting]=useState<Entry|null>(null)
   const [historyPrevious,setHistoryPrevious]=useState(false)
@@ -38,10 +40,14 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const openEditor=(type:Entry['type'],original?:Entry)=>{setNotice('');setEditing({type,original})}
   const months=useMemo(()=>monthsInRange(filters.start,filters.end),[filters.start,filters.end])
   const current=currentMonth(),prior=shiftMonth(current,-1)
-  const queryMonths=[...new Set([...months,...(activeEditor&&!activeEditor.original?[current,...(historyPrevious?[prior]:[])]:[])])]
+  const tripId=filters.tripId??''
+  const specificTrip=isSpecificTrip(tripId)
+  const allDates=specificTrip&&!useTripDateRange
+  const tripQuery=useQuery({queryKey:tripTransactionsKey(uid,tripId),queryFn:({signal})=>loadTripEntries(uid,tripId,signal),enabled:allDates})
+  const queryMonths=[...new Set([...(allDates?[]:months),...(activeEditor&&!activeEditor.original?[current,...(historyPrevious?[prior]:[])]:[])])]
   const queries=useQueries({queries:queryMonths.map(month=>({queryKey:transactionsKey(uid,month),queryFn:({signal}:{signal:AbortSignal})=>loadMonth(uid,month,signal)}))})
   const byMonth=new Map(queryMonths.map((month,i)=>[month,queries[i]]))
-  const selected=months.map(month=>byMonth.get(month)!)
+  const selected=allDates?[tripQuery]:months.map(month=>byMonth.get(month)!)
   const loading=selected.some(result=>result.isPending)
   const fetching=selected.some(result=>result.isFetching)
   const problem=selected.find(result=>result.isError)
@@ -51,7 +57,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const historyLoading=queries.some((result,i)=>[current,prior].includes(queryMonths[i])&&result.isFetching)
   const historyProblem=queries.find((result,i)=>[current,prior].includes(queryMonths[i])&&result.isError)
   const historyMessage=historyProblem?dataError(historyProblem.error):''
-  const visible=filterEntries(entries,filters,workspace)
+  const visible=filterEntries(entries,filters,workspace,allDates)
   const totals=cashTotals(visible)
   const mutation=useMutation({
     mutationFn:(change:EntryChange)=>saveEntry(uid,change),
@@ -75,6 +81,18 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   })
   async function save(change:EntryChange){await mutation.mutateAsync(change)}
   function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize);setExpandedRow(null)}
+  function chooseTrip(nextTrip:string){
+    if(nextTrip===tripId)return
+    const specific=isSpecificTrip(nextTrip)
+    const clearCategory=specific&&workspace.categories.items.some(c=>c.id===filters.categoryId&&c.type==='income')
+    setUseTripDateRange(false)
+    patch({tripId:nextTrip,...(specific&&filters.type==='income'?{type:''}:{}),...(clearCategory?{categoryId:'',subcategoryId:''}:{})})
+  }
+  function chooseType(type:string){
+    const clearTrip=type==='income'&&specificTrip
+    if(clearTrip)setUseTripDateRange(false)
+    patch({type,categoryId:'',subcategoryId:'',...(clearTrip?{tripId:''}:{})})
+  }
   function selectMonth(month:string){const next=monthRange(month);setRange(next);setRangeMode('month');setRangeError('');patch(next)}
   function applyRange(){
     try{
@@ -83,24 +101,29 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       patch(range);setRangeError('')
     }catch(error){setRangeError(dataError(error))}
   }
-  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setShown(pageSize);setExpandedRow(null)}
+  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setUseTripDateRange(false);setShown(pageSize);setExpandedRow(null)}
   function download(){
     const url=URL.createObjectURL(new Blob([csvText(visible,workspace)],{type:'text/csv;charset=utf-8'}))
-    const link=document.createElement('a');link.href=url;link.download='my-money-'+filters.start+'_'+filters.end+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+    const scope=allDates?'trip-all-dates':filters.start+'_'+filters.end
+    const link=document.createElement('a');link.href=url;link.download='my-money-'+scope+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
   }
-  const categoryOptions=workspace.categories.items.filter(c=>!filters.type||c.type===filters.type)
+  const categoryType=specificTrip?'expense':filters.type
+  const categoryOptions=workspace.categories.items.filter(c=>!categoryType||c.type===categoryType)
   const subcategoryOptions=categoryOptions.find(c=>c.id===filters.categoryId)?.children??[]
   return <>
     <header className="page-heading"><div><h1>รายการรับจ่าย</h1><p>บันทึก ค้นหา และจัดการรายการของคุณ</p></div><div className="heading-actions"><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
     {notice&&<p className="success-text" role="status">{notice}</p>}
     <section className="panel ledger-filter-panel" aria-label="ตัวกรองรายการ">
+      {!allDates&&<>
       <div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={filters.start.slice(0,7)} onChange={selectMonth}/><button className="icon-button" aria-label="เดือนถัดไป" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><div className="period-presets"><button className="button compact" type="button" onClick={()=>selectMonth(current)}>เดือนนี้</button><button className="button compact" type="button" onClick={()=>selectMonth(prior)}>เดือนก่อน</button><button className={'button compact '+(rangeMode==='custom'?'primary':'')} type="button" onClick={()=>setRangeMode('custom')}>กำหนดช่วง</button></div></div>
       {rangeMode==='custom'&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={range.start} onChange={start=>setRange(old=>({...old,start}))}/><DatePicker label="ถึง" value={range.end} onChange={end=>setRange(old=>({...old,end}))}/><button type="button" className="button primary" onClick={applyRange}>ใช้ช่วงนี้</button>{rangeError&&<p role="alert" className="error-text">{rangeError}</p>}</div>}
-      <div className="ledger-primary-filters"><label className="field ledger-search">ค้นหารายการ<span className="search-input"><Search size={18}/><input type="search" value={filters.search} placeholder="ชื่อ หมวดหมู่ ทริป หรือหมายเหตุ" onChange={e=>patch({search:e.target.value})}/></span></label><SearchSelect label="ทริป" value={filters.tripId??''} options={[{value:'',label:'ทั้งหมด'},{value:':none',label:'ไม่ระบุทริป'},...workspace.trips.items.map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={tripId=>patch({tripId})}/></div>
-      <details className="ledger-advanced"><summary>ตัวกรองเพิ่มเติม{[filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length>0&&<span className="tag">{[filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length} ตัวกรองที่ใช้</span>}</summary><div className="form-grid"><label className="field">ประเภท<select value={filters.type} onChange={e=>patch({type:e.target.value,categoryId:'',subcategoryId:''})}><option value="">ทั้งหมด</option><option value="income">รายรับ</option><option value="expense">รายจ่าย</option></select></label><label className="field">สถานะ<select value={filters.status} onChange={e=>patch({status:e.target.value})}><option value="">ทั้งหมด</option><option value="settled">เสร็จสิ้น</option><option value="pending">รอดำเนินการ</option></select></label><SearchSelect label="หมวดหมู่" value={filters.categoryId} options={[{value:'',label:'ทั้งหมด'},...categoryOptions.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))]} onChange={categoryId=>patch({categoryId,subcategoryId:''})}/><SearchSelect label="หมวดหมู่ย่อย" value={filters.subcategoryId} options={[{value:'',label:'ทั้งหมด'},...subcategoryOptions.map(c=>({value:c.id,label:c.name}))]} onChange={subcategoryId=>patch({subcategoryId})} disabled={!filters.categoryId}/></div></details>
-      <div className="filter-footer"><p className="small muted">{dateLabel(filters.start)} – {dateLabel(filters.end)} · อัปเดตตัวกรองอัตโนมัติ</p><button type="button" className="button ghost compact" onClick={reset}>ล้างตัวกรอง</button></div>
+      </>}
+      <div className="ledger-primary-filters"><label className="field ledger-search">ค้นหารายการ<span className="search-input"><Search size={18}/><input type="search" value={filters.search} placeholder="ชื่อ หมวดหมู่ ทริป หรือหมายเหตุ" onChange={e=>patch({search:e.target.value})}/></span></label><SearchSelect label="ทริป" value={tripId} options={[{value:'',label:'ทั้งหมด'},{value:':none',label:'ไม่ระบุทริป'},...workspace.trips.items.map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={chooseTrip}/></div>
+      {specificTrip&&<label className="checkline"><input type="checkbox" checked={useTripDateRange} onChange={e=>{setUseTripDateRange(e.target.checked);setShown(pageSize);setExpandedRow(null)}}/>จำกัดช่วงวันที่ของทริป</label>}
+      <details className="ledger-advanced"><summary>ตัวกรองเพิ่มเติม{[filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length>0&&<span className="tag">{[filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length} ตัวกรองที่ใช้</span>}</summary><div className="form-grid"><label className="field">ประเภท<select value={filters.type} onChange={e=>chooseType(e.target.value)}><option value="">ทั้งหมด</option><option value="income">รายรับ</option><option value="expense">รายจ่าย</option></select></label><label className="field">สถานะ<select value={filters.status} onChange={e=>patch({status:e.target.value})}><option value="">ทั้งหมด</option><option value="settled">เสร็จสิ้น</option><option value="pending">รอดำเนินการ</option></select></label><SearchSelect label="หมวดหมู่" value={filters.categoryId} options={[{value:'',label:'ทั้งหมด'},...categoryOptions.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))]} onChange={categoryId=>patch({categoryId,subcategoryId:''})}/><SearchSelect label="หมวดหมู่ย่อย" value={filters.subcategoryId} options={[{value:'',label:'ทั้งหมด'},...subcategoryOptions.map(c=>({value:c.id,label:c.name}))]} onChange={subcategoryId=>patch({subcategoryId})} disabled={!filters.categoryId}/></div></details>
+      <div className="filter-footer"><p className="small muted">{allDates?'ทุกวันที่ของทริป':dateLabel(filters.start)+' – '+dateLabel(filters.end)} · อัปเดตตัวกรองอัตโนมัติ</p><button type="button" className="button ghost compact" onClick={reset}>ล้างตัวกรอง</button></div>
     </section>
-    {loading?<section className="panel state-box" role="status">กำลังโหลดรายการ {selected.filter(q=>q.data!==undefined).length}/{months.length} เดือน…</section>:problem?<section className="panel state-box" role="alert"><h2>โหลดรายการไม่สำเร็จ</h2><p>{errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':dataError(problem.error)}</p><button className="button" type="button" disabled={fetching} onClick={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}>ลองใหม่</button></section>:<>
+    {loading?<section className="panel state-box" role="status">{allDates?'กำลังโหลดรายการของทริป…':'กำลังโหลดรายการ '+selected.filter(q=>q.data!==undefined).length+'/'+months.length+' เดือน…'}</section>:problem?<section className="panel state-box" role="alert"><h2>โหลดรายการไม่สำเร็จ</h2><p>{!allDates&&errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':dataError(problem.error)}</p><button className="button" type="button" disabled={fetching} onClick={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}>ลองใหม่</button></section>:<>
       <div className="ledger-summary transaction-summary">
         <section className="panel cash-card income"><div className="cash-label"><ArrowDownLeft size={19}/>รายรับจริง</div><strong>{money(totals.actualEarned)}</strong><p className="small muted">ไม่รวมเงินกู้</p></section>
         <section className="panel cash-card expense"><div className="cash-label"><ArrowUpRight size={19}/>เงินออกจริง</div><strong>{money(totals.cashOut)}</strong><p className="small muted">ไม่รวมยอดซื้อผ่านบัตร</p></section>

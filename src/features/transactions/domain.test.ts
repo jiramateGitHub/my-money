@@ -44,6 +44,19 @@ describe('transaction rules',()=>{
   it('matches name normalization and requires explicit application',()=>{const e=entry({title:'Cafe  Test'});expect(suggestCategory([e],workspace(),'expense',' cafe test ')).toEqual({categoryId:'food',subcategoryId:'drink'});expect(suggestCategory([e],workspace(),'income','cafe test')).toBeNull()})
   it('repeats only reusable entries and strips note/link identity',()=>{const e=entry({note:'private test note'});const ws=workspace();expect(repeatChoices([e,{...e,id:'b'},{...e,id:'p',status:'pending'}],ws,'expense')).toHaveLength(1);const next=repeatDraft(e,ws,'2026-12-10');expect(next.note).toBe('');expect(next.date).toBe('2026-12-10');expect(next).not.toHaveProperty('id');ws.categories.items.find(c=>c.id==='food')!.archived=true;expect(repeatChoices([e],ws,'expense')).toEqual([])})
   it('filters by exact range, type and normalized search',()=>{const e=entry({title:'Cafe Test'});const f={start:'2026-12-01',end:today,type:'expense',status:'settled',categoryId:'food',subcategoryId:'drink',search:'cafe เครื่องดื่ม'};expect(filterEntries([e],f,workspace())).toEqual([e]);expect(filterEntries([e],{...f,end:'2026-12-08'},workspace())).toEqual([])})
+  it('can show a trip outside the selected dates while respecting the other ledger filters',()=>{
+    const ws=workspace()
+    const older={...entry({date:'2025-01-03',title:'Trip meal'},'older'),tripId:'historical'}
+    const otherTrip={...older,id:'other-trip',tripId:'another'}
+    const pending={...older,id:'pending',status:'pending' as const}
+    const otherTitle={...older,id:'other-title',title:'Hotel'}
+    const deleted={...older,id:'deleted',deletedAt:Timestamp.now()}
+    const filters={start:'2026-12-01',end:today,type:'',status:'settled',categoryId:'food',subcategoryId:'',search:'meal',tripId:'historical'}
+    const rows=[older,otherTrip,pending,otherTitle,deleted]
+
+    expect(filterEntries(rows,filters,ws)).toEqual([])
+    expect(filterEntries(rows,filters,ws,true)).toEqual([older])
+  })
   it('generates month keys crossing year',()=>{expect(monthsInRange('2026-11-30','2027-01-01')).toEqual(['2026-11','2026-12','2027-01']);expect(()=>monthsInRange(today,'2026-12-01')).toThrow()})
   it('exports UTF-8 CSV with formula and quote protection',()=>{const csv=csvText([entry({title:'=1+1',note:'say "hi"'})],workspace());expect(csv.startsWith('\uFEFF')).toBe(true);expect(csv).toContain('"\'=1+1"');expect(csv).toContain('"say ""hi"""');expect(csv).toContain('"65.00"')})
 })

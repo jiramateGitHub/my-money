@@ -107,11 +107,11 @@ export function cashTotals(entries:Entry[],today=bangkokToday()){
   }
 }
 export type Filters={start:string;end:string;search:string;type:string;status:string;categoryId:string;subcategoryId:string;tripId?:string}
-export function filterEntries(entries:Entry[],filters:Filters,workspace:Workspace){
+export function filterEntries(entries:Entry[],filters:Filters,workspace:Workspace,allDates=false){
   const words=normalizeTitle(filters.search).split(' ').filter(Boolean)
   return sortEntries(entries.filter(e=>{
     if(filters.tripId===':none'?Boolean(e.tripId):filters.tripId&&e.tripId!==filters.tripId)return false
-    if(e.deletedAt||e.date<filters.start||e.date>filters.end||filters.type&&e.type!==filters.type||filters.status&&e.status!==filters.status||filters.categoryId&&e.categoryId!==filters.categoryId||filters.subcategoryId&&e.subcategoryId!==filters.subcategoryId)return false
+    if(e.deletedAt||!allDates&&(e.date<filters.start||e.date>filters.end)||filters.type&&e.type!==filters.type||filters.status&&e.status!==filters.status||filters.categoryId&&e.categoryId!==filters.categoryId||filters.subcategoryId&&e.subcategoryId!==filters.subcategoryId)return false
     const category=workspace.categories.items.find(c=>c.id===e.categoryId)
     const method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
     const haystack=normalizeTitle([e.title,e.note,workspace.trips.items.find(t=>t.id===e.tripId)?.name,category?.name,category?.children.find(c=>c.id===e.subcategoryId)?.name,method?.name].join(' '))
