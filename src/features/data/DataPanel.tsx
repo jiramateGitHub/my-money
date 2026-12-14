@@ -36,7 +36,7 @@ function DataDialog({uid,workspace,mode,onClose,onDone}:{uid:string;workspace:Wo
   setBusy(true);setIssue('');reset()
   try{const old=await readBackup(uid);setBackup(old);setPreview(await previewImport(rows,mapping,old.workspace,old.transactions))}catch(e){setIssue(dataError(e))}finally{setBusy(false)}
  }
- return <Editor title={mode==='import'?'นำเข้ารายการจาก Excel (CSV)':'กู้คืนข้อมูลสำรอง'} description={mode==='import'?'ใช้ชีต 08_รายการจริง ที่บันทึกเป็น CSV UTF-8 เท่านั้น':'ไม่เขียนทับข้อมูลที่ต่างกัน ไม่ลบข้อมูลเดิม'} onClose={()=>{if(!busy)onClose()}} saveLabel={mode==='import'?'ยืนยันนำเข้า':'ยืนยันกู้คืน'} onSave={async()=>{
+ return <Editor title={mode==='import'?'นำเข้ารายการจาก CSV':'กู้คืนข้อมูลสำรอง'} description={mode==='import'?'เลือกไฟล์ CSV แบบ UTF-8 ที่มีหัวตารางรายการรับจ่าย':'ไม่เขียนทับข้อมูลที่ต่างกัน ไม่ลบข้อมูลเดิม'} onClose={()=>{if(!busy)onClose()}} saveLabel={mode==='import'?'ยืนยันนำเข้า':'ยืนยันกู้คืน'} onSave={async()=>{
   if(busy||!backup||!saved||!confirmed||mode==='import'&&!selected.length||mode==='restore'&&!source)throw Error('ตรวจตัวอย่าง ดาวน์โหลดสำรอง และยืนยันก่อน')
   try{const update=(d:number,t:number)=>setProgress(d+'/'+t)
    const n=mode==='import'?await importRows(uid,selected,backup.workspace,update):await restoreBackup(uid,source!,update)

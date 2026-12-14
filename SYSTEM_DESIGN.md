@@ -585,9 +585,9 @@ Read relevant sections and prototype first. Change only necessary files, use sma
 
 Idempotent default master/config after owner login, editable, no actual/demo transactions. Archive keeps references; effective month config preserves history; distinguish initial loading from empty state
 
-### 13.2 Import existing Excel
+### 13.2 Import existing transactions
 
-finance-report.xlsx is private local source. Sheet 08_รายการจริง is transaction candidate; 01_สรุปรายเดือน reconciliation only, not duplicate actual; 07_ทริป review separately, import only nonduplicate transactions. Inspect headers/date formats/Thai Buddhist year/currency/status/category/card/link before import. Unknown values require review, not guessing. Future dates as pending when confirmed
+Use a private UTF-8 CSV of individual transactions. Inspect headers, date formats, Thai Buddhist years, currency, statuses, categories, cards and links before import. Review unknown values and check for duplicate transactions.
 
 MVP CSV converted from Excel acceptable; add one XLSX library only if necessary. Preview mapping/invalid/skipped/duplicates/totals, confirmation. Deterministic import key from stable source sheet/row identity + normalized values; exact reimport skip; ambiguous match review. Query keys in chunks; bounded batches ~100–200, partial failure report/idempotent retry. No auto-create plans from names. Backup first
 
@@ -637,7 +637,7 @@ Lint, typecheck, unit, build, E2E critical paths; no known critical financial/se
 
 ### 15.1 Local bootstrap (PowerShell)
 
-Existing repo D:\Development\Repos\Others\HTML\my-money has prototype.html, private finance-report.xlsx and this document. Do not scaffold into nonempty root and select remove files. Safer create temporary sibling, copy template only after conflict check. Node 24 LTS + npm installed. Commands:
+Existing repo D:\Development\Repos\Others\HTML\my-money has prototype.html and this document. Do not scaffold into nonempty root and select remove files. Safer create temporary sibling, copy template only after conflict check. Node 24 LTS + npm installed. Commands:
 
 ```powershell
 Set-Location 'D:\Development\Repos\Others\HTML\my-money'
@@ -658,7 +658,6 @@ $items | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Get-L
 Add-Content .gitignore @'
 
 # Private personal data
-/finance-report.xlsx
 *.xlsx
 *.xls
 *.csv
@@ -674,8 +673,8 @@ Add-Content .gitignore @'
 /playwright-report/
 /test-results/
 '@
-git check-ignore finance-report.xlsx
-if ($LASTEXITCODE -ne 0) { throw 'Private Excel file is not ignored.' }
+git check-ignore finance-import-ready.csv
+if ($LASTEXITCODE -ne 0) { throw 'Private CSV file is not ignored.' }
 npm pkg set name=my-money
 npm install
 npm install firebase react-router-dom @tanstack/react-query zod lucide-react @fontsource-variable/noto-sans-thai
@@ -697,7 +696,7 @@ No credential values in document. Use Firebase CLI on demand, verify selected pr
 
 ### 15.3 GitHub Pages
 
-GitHub Free Pages public repo; deployed assets public even when eligible private repo. Never commit private Excel/CSV/backup/credential. Check git check-ignore and git ls-files finance-report.xlsx before push; gitignore doesn't erase tracked history, inspect if ever committed. Repo branch currently main; use actual default branch, don't rename needlessly. Vite uses relative base './' for static Pages hosting; verify asset URLs on the deployed project site. HashRouter #/planning no server rewrites
+GitHub Free Pages public repo; deployed assets public even when eligible private repo. Never commit private Excel/CSV/backup/credential. Use git check-ignore and git ls-files to verify private files before push; gitignore doesn't erase tracked history, inspect if ever committed. Repo branch currently main; use actual default branch, don't rename needlessly. Vite uses relative base './' for static Pages hosting; verify asset URLs on the deployed project site. HashRouter #/planning no server rewrites
 
 Settings > Pages > GitHub Actions. Push default branch/workflow_dispatch -> checkout -> setup Node LTS + npm cache -> npm ci -> lint/typecheck/unit/build -> upload only dist -> deploy Pages. Use current official action versions; least permissions contents read/pages write/id-token write, github-pages environment, concurrency group. VITE_ identifiers via Actions variables; no admin credentials. No Excel/prototype/backup copy into public/dist. Verify HTTPS and owner rules. Rollback revert + redeploy, check data schema compatibility. Firebase Usage and browser diagnostics sufficient, no monitoring service
 
@@ -775,7 +774,7 @@ No additional phase required to complete MVP. Import/backup minimal as agreed; C
 
 ### 16.8 Phase 5 implementation notes (2026-12-10)
 
-- Added lazy-loaded DataPanel under Settings; no new menu, dependency, API, collection, index or rule changes. Local file handling only; import uses CSV UTF-8 exported from 08_รายการจริง. Workbook inspection found three sheets, actual candidate header row 8 with 540 paid trip-expense rows, four missing transaction IDs and two credit-card-category rows. Source is not a complete ledger; no income or reliable payment method classification. No original amounts/names copied into code/docs; workbook not altered or imported. Summary and trip worksheets excluded to avoid duplicate counting.
+- Added lazy-loaded DataPanel under Settings; no new menu, dependency, API, collection, index or rule changes. Import reads a local UTF-8 CSV of individual expense transactions. The prepared data has no income or reliable payment method classification. Review payment methods before importing.
 - CSV supports metadata before header, quoted fields, BOM/newlines, ISO/Gregorian/Buddhist dates and integer Excel serials; amounts parsed as integer satang. Explicit category mapping, preview including skipped rows and per-row selection. Ordinary expense only, known paid/pending status; future settled, missing/ambiguous source IDs, card/debt category, invalid rows, unmapped categories and possible same-day/title/type/amount duplicates skipped. Import uses SHA-256 source transaction ID for stable document ID, including soft-deleted records; reimport does not resurrect or overwrite. No auto-created plan, card or category. Owner must review date, amount, real cash meaning and download backup before confirmation. 20 MB/5,000 row limit. Full ledger read only on explicit backup/import/restore operations, pagination 200, transactional batches up to 100; recheck category revision and IDs. Same-file retry after partial failure skips committed IDs. Close other tabs; fingerprint checks are not a global cross-tab uniqueness guarantee.
 - Version 1 JSON backup contains canonical workspace, plans, statements, adjustments, effective-month finance history and transactions including soft-deleted rows; preserves financial document timestamp nanoseconds, no authentication credentials, no duplicate planning entries, no arbitrary unknown collections. Workspace/monthly audit metadata is not part of the portable format. Client-side schema, ID/reference and occurrence validation. Restore only into pristine default workspace or compatible subset of same backup; reject extra or conflicting destination docs rather than overwrite. Restore master/config first and remaining records in bounded batches with rechecked destination values; no automatic destructive replace. Partial failure requires same file retry before normal use; backup is not a cross-collection atomic snapshot, close other tabs. Full live restore must be tested in isolated test project/emulator, never overwrite owner workspace to test. Invalidate UID cache after mutation attempt.
 - QA: build, strict TypeScript, lint, git diff check passed; 117/117 Vitest across 10 files (15 new domain + 5 mocked repository cases; includes 201-doc pagination and restore retry, 101-row import retry, conflicts). Temporary isolated Playwright 6/6: CSV file/mapping/card exclusion, malformed backup refusal and document/dialog overflow at 320/390/768/1024/1440px, unauthenticated redirect on five real routes. No authenticated Firebase writes, no complete live UI regression, no emulator test executed. Fixture removed and server stopped. DataPanel route 7.96 kB gzip; existing protected chunk 574.25 kB minified warning retained. No speculative optimization.

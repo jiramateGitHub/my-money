@@ -94,7 +94,7 @@ export function tripRows(csv:string):SourceRow[]{
  const rows=parseCsv(csv)
  const required=['วันที่','รายการ','หมวดหมู่','สถานะ','จำนวนเงิน','transactionIds']
  const header=rows.findIndex(r=>required.every(v=>r.map(s=>s.trim()).includes(v)))
- if(header<0)throw Error('ไม่พบหัวตาราง 08_รายการจริง (บันทึกเป็น CSV UTF-8 จากชีตนี้เท่านั้น)')
+ if(header<0)throw Error('ไม่พบหัวตารางที่ต้องการใน CSV: '+required.join(', '))
  const keys=rows[header].map(s=>s.trim())
  if(new Set(keys.filter(Boolean)).size!==keys.filter(Boolean).length)throw Error('ชื่อคอลัมน์ซ้ำ')
  return rows.slice(header+1).map((r,i)=>({r,i})).filter(({r})=>r.some(s=>s.trim())).map(({r,i})=>{
