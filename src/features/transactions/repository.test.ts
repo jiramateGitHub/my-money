@@ -3,7 +3,7 @@ import { Timestamp } from 'firebase/firestore'
 import { seedWorkspace } from '../settings/schema'
 import { makeFields, transactionSchema } from './domain'
 import type { EntryDraft } from './domain'
-import { loadMonth, saveEntry } from './repository'
+import { loadMonth, loadTripEntries, saveEntry } from './repository'
 const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),reads:0,writes:0,queryCalls:0}))
 vi.mock('../../lib/firestore',()=>({ownerDb:()=>({})}))
 vi.mock('firebase/firestore',async importOriginal=>{
@@ -76,6 +76,20 @@ describe('transaction repository (mock SDK)',()=>{
     for(let i=0;i<201;i++)store.docs.set(root+'/transactions/'+String(i).padStart(3,'0'),{...row,schemaVersion:1,revision:1,deletedAt:null,createdAt:Timestamp.now(),updatedAt:Timestamp.now()})
     store.docs.set(root+'/transactions/other',{...row,month:'2026-11'})
     expect(await loadMonth('test-owner','2026-12')).toHaveLength(201);expect(store.queryCalls).toBe(2)
+  })
+  it('loads a single trip across months and pages within the current workspace',async()=>{
+    const row={...fields(),tripId:'trip-qa',schemaVersion:1,revision:1,deletedAt:null,createdAt:Timestamp.now(),updatedAt:Timestamp.now()}
+    for(let i=0;i<200;i++)store.docs.set(root+'/transactions/'+String(i).padStart(3,'0'),row)
+    store.docs.set(root+'/transactions/older',{...row,date:'2025-01-04',month:'2025-01'})
+    store.docs.set(root+'/transactions/other-trip',{...row,tripId:'other'})
+    store.docs.set('users/other-owner/transactions/same-trip',row)
+
+    const results=await loadTripEntries('test-owner','trip-qa')
+    expect(results).toHaveLength(201)
+    expect(results).toContainEqual(expect.objectContaining({id:'older',date:'2025-01-04'}))
+    expect(results.every(entry=>entry.tripId==='trip-qa')).toBe(true)
+    expect(results.some(entry=>entry.id==='same-trip')).toBe(false)
+    expect(store.queryCalls).toBe(2)
   })
   it('creates card-cycle guard and rejects invalid confirmed statement',async()=>{
     const change={id:'one',fields:fields({paymentMethodId:'card',treatment:'cardPurchase'})}

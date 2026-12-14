@@ -1,5 +1,5 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where } from 'firebase/firestore'
-import type { QueryDocumentSnapshot } from 'firebase/firestore'
+import type { QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
 import { measure } from '../../lib/queryMetrics'
 import { ownerDb } from '../../lib/firestore'
 import { tripsSchema } from '../settings/schema'
@@ -8,13 +8,22 @@ import { linked, isPlanningRelevant, transactionFields, transactionSchema, sumMi
 import type { Entry, EntryFields } from './domain'
 
 export const transactionsKey=(uid:string,month:string)=>['uid',uid,'transactions',month] as const
-export async function loadMonth(uid:string,month:string,signal?:AbortSignal):Promise<Entry[]>{
+export const tripTransactionsScope=(uid:string)=>['uid',uid,'tripTransactions'] as const
+export const tripTransactionsKey=(uid:string,tripId:string)=>[...tripTransactionsScope(uid),tripId] as const
+
+export function loadMonth(uid:string,month:string,signal?:AbortSignal){
+  return loadEntries(uid,[where('deletedAt','==',null),where('month','==',month),orderBy('date','desc')],signal)
+}
+export function loadTripEntries(uid:string,tripId:string,signal?:AbortSignal){
+  return loadEntries(uid,[where('tripId','==',tripId)],signal)
+}
+async function loadEntries(uid:string,constraints:QueryConstraint[],signal?:AbortSignal):Promise<Entry[]>{
   const db=ownerDb(uid),ref=collection(db,'users',uid,'transactions')
   const entries:Entry[]=[]
   let cursor:QueryDocumentSnapshot|undefined
   while(true){
     signal?.throwIfAborted()
-    const page=await getDocsFromServer(query(ref,where('deletedAt','==',null),where('month','==',month),orderBy('date','desc'),...(cursor?[startAfter(cursor)]:[]),limit(200)))
+    const page=await getDocsFromServer(query(ref,...constraints,...(cursor?[startAfter(cursor)]:[]),limit(200)))
     measure('ledger',1,Math.max(1,page.size))
     signal?.throwIfAborted()
     entries.push(...page.docs.map(snapshot=>transactionSchema.parse({...snapshot.data(),id:snapshot.id})))

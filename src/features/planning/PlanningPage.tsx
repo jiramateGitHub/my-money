@@ -11,7 +11,7 @@ import { DatePicker } from '../../components/DatePicker'
 import type { Workspace,PaymentMethod } from '../settings/schema'
 import type { Entry } from '../transactions/domain'
 import { sumMinor,linked } from '../transactions/domain'
-import { loadMonth,transactionsKey } from '../transactions/repository'
+import { loadMonth,transactionsKey,tripTransactionsKey } from '../transactions/repository'
 import { buildOccurrences,dueFor,stateLabel,matchingEntries,forecastPreview,statementTotal,planStatus,mergeEntries } from './domain'
 import type { Occurrence,Plan,Statement,PlanningData } from './domain'
 import { commitPlanning,loadPlanning,planningKey } from './repository'
@@ -63,6 +63,8 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
      else await queryClient.invalidateQueries({queryKey:key,exact:true,refetchType:'active'})
     }
    }
+   const trips=new Set(entries.map(({entry})=>entry.tripId))
+   for(const tripId of trips)if(tripId)await queryClient.invalidateQueries({queryKey:tripTransactionsKey(uid,tripId)})
    setNotice('บันทึกข้อมูลแล้ว')
   }
  })

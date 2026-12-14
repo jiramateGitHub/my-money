@@ -1,10 +1,13 @@
 import { useState,useMemo } from 'react'
+import { useIsFetching } from '@tanstack/react-query'
 import { Download,ChevronLeft,ChevronRight } from 'lucide-react'
 import { currentMonth,bangkokToday,dateAt,dateLabel,monthLabel,shiftMonth } from '../../lib/dates'
 import { money } from '../../lib/money'
 import { dataError } from '../../lib/errors'
+import { queryClient } from '../../lib/queryClient'
 import { DatePicker } from '../../components/DatePicker'
 import { cashTotals,csvText,monthsInRange,sortEntries } from '../transactions/domain'
+import { tripTransactionsScope } from '../transactions/repository'
 import { buildOccurrences } from '../planning/domain'
 import type { Workspace } from '../settings/schema'
 import { useFinancialData } from './useFinancialData'
@@ -20,6 +23,12 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  const [issue,setIssue]=useState('')
  const months=useMemo(()=>monthsInRange(period.start,period.end),[period])
  const data=useFinancialData(uid,months)
+ const tripScope=tripTransactionsScope(uid)
+ const tripFetching=useIsFetching({queryKey:tripScope})>0
+ function refresh(){
+  data.refresh()
+  void queryClient.refetchQueries({queryKey:tripScope,type:'active'})
+ }
  const computed=useMemo(()=>{
   try{
    if(!data.complete||!data.planning)return {model:null,error:null}
@@ -41,11 +50,13 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  <section className="panel ledger-filter-panel report-period-panel"><div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>choose(shiftMonth(period.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={period.start.slice(0,7)} onChange={choose}/><button className="icon-button" aria-label="เดือนถัดไป" onClick={()=>choose(shiftMonth(period.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><div className="period-presets"><button className="button compact" onClick={()=>choose(current)}>เดือนนี้</button><button className="button compact" onClick={()=>choose(shiftMonth(current,-1))}>เดือนก่อน</button><button className={'button compact '+(custom?'primary':'')} onClick={()=>setCustom(true)}>กำหนดช่วง</button></div></div>
  {custom&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={draft.start} onChange={start=>setDraft(old=>({...old,start}))}/><DatePicker label="ถึง" value={draft.end} onChange={end=>setDraft(old=>({...old,end}))}/><button className="button primary" onClick={apply}>ใช้ช่วงนี้</button>{issue&&<p className="error-text" role="alert">{issue}</p>}</div>}
  <div className="filter-footer"><p className="small muted">{dateLabel(period.start)} – {dateLabel(period.end)}</p><button className="button ghost compact" onClick={()=>{const year=current.slice(0,4),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีนี้</button><button className="button ghost compact" onClick={()=>{const year=String(Number(current.slice(0,4))-1),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีก่อน</button><button className="button ghost compact" onClick={()=>{const range={start:shiftMonth(current,-1)+'-01',end:dateAt(current,31)};setPeriod(range);setDraft(range);setCustom(true)}}>เปรียบเทียบ 2 เดือน</button></div></section>
- <RefreshAction updatedAt={data.updatedAt} fetching={data.fetching} refresh={data.refresh}/>
+ <RefreshAction updatedAt={data.updatedAt} fetching={data.fetching||tripFetching} refresh={refresh}/>
  {!model?<LoadState error={computed.error??data.error} loaded={data.loaded} total={months.length} refresh={data.refresh} fetching={data.fetching}/>:<>
  <CashSummary earned={model.actualEarned} out={model.cashOut} net={model.net}/>
  <section className="panel report-pending"><span>รอรับ <strong>{money(model.pendingIncome)}</strong></span><span>รอจ่าย <strong>{money(model.pendingExpense)}</strong></span><span>ซื้อผ่านบัตร <strong>{money(model.cardPurchases)}</strong></span></section>
- <TripInsights entries={filtered} workspace={workspace} today={today}/>
+ </>}
+ <TripInsights uid={uid} period={period} entries={data.complete?filtered:null} workspace={workspace} today={today}/>
+ {model&&<>
  <div className="overview-grid"><section className="panel"><div className="panel-head"><div><h2>ค่าใช้จ่ายตามหมวดหมู่</h2><p className="small muted">รวมส่วนที่จำแนกได้ ไม่รวมเงินต้นและยอดที่ไม่ทราบ</p></div></div><strong className="report-total">{money(model.consumption)}</strong>{groups(model.categories).map(g=><div className="category-breakdown" key={g.id}><span>{g.icon} {g.name}</span><strong>{money(g.amount)}</strong><progress style={{color:g.color}} max={model.consumption||1} value={g.amount}/></div>)}{!model.categories.size&&<p className="small muted">ยังไม่มีค่าใช้จ่ายที่จำแนกได้</p>}<p className="small muted">ซื้อบัตรนับเมื่อซื้อ ไม่คิดซ้ำเมื่อจ่ายใบแจ้งยอด</p></section>
  <section className="panel"><h2>กระแสเงินสดรายเดือน</h2><div className="schedule-scroll report-table" tabIndex={0} role="region" aria-label="กระแสเงินสดรายเดือน"><table><thead><tr><th>เดือน</th><th>เงินเข้า</th><th>เงินออก</th><th>สุทธิ</th></tr></thead><tbody>{monthly.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td>{money(m.cashIn)}</td><td>{money(m.cashOut)}</td><td className={m.cashIn<m.cashOut?'expense-text':'income-text'}>{money(m.cashIn-m.cashOut)}</td></tr>)}</tbody></table></div>
  {last&&prior&&<div className="report-comparison"><h3>เทียบ {monthLabel(last.month)} กับ {monthLabel(prior.month)}</h3><p className="small muted">ตามช่วงวันที่ที่เลือก (เดือนที่ไม่เต็มเดือนอาจเทียบกันไม่ได้)</p><dl className="summary-list">{[['รายรับจริง',last.actualEarned-prior.actualEarned],['เงินออกจริง',last.cashOut-prior.cashOut],['เงินสดสุทธิ',last.cashIn-last.cashOut-prior.cashIn+prior.cashOut]].map(([label,v])=><div key={label}><dt>{label}</dt><dd>{Number(v)>0?'+':''}{money(Number(v))}</dd></div>)}</dl></div>}</section></div>

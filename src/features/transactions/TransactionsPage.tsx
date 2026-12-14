@@ -13,7 +13,7 @@ import { tripLabel } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
 import { cashTotals, csvText, filterEntries, linked, monthsInRange } from './domain'
 import type { Entry, Filters } from './domain'
-import { loadMonth, saveEntry, transactionsKey } from './repository'
+import { loadMonth, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
 import type { EntryChange } from './repository'
 import { EntryEditor } from './EntryEditor'
 
@@ -67,6 +67,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
           await queryClient.invalidateQueries({queryKey:key,exact:true,refetchType:'active'})
         }
       }
+      const trips=new Set([entry.tripId,change.original?.tripId])
+      for(const tripId of trips)if(tripId)await queryClient.invalidateQueries({queryKey:tripTransactionsKey(uid,tripId)})
       if(entry.planningRelevant||change.original?.planningRelevant)await queryClient.invalidateQueries({queryKey:['uid',uid,'planningInputs'],exact:true,refetchType:'none'})
       setNotice((change.remove?'ลบรายการแล้ว':'บันทึกรายการแล้ว')+(entry.treatment==='cardPurchase'||change.original?.treatment==='cardPurchase'?' · หากยืนยันใบแจ้งยอดแล้ว กรุณาตรวจยอดใบแจ้งยอดอีกครั้ง':''))
     },
