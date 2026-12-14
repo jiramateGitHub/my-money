@@ -65,21 +65,33 @@ export function PlanEditor({workspace,original,locked=false,initialKind='recurri
  return <Editor title={simulate?'ลองผ่อนเพิ่ม':original?'แก้ไขแผนจ่าย':'เพิ่มแผนจ่าย'} description={locked?'แผนมีประวัติแล้ว แก้ได้เฉพาะชื่อ ผู้ให้บริการและหมายเหตุ':'กำหนดภาระตามจริง โดยไม่สร้างรายการชำระทันที'} onClose={onClose} onSave={submit} saveLabel={simulate?'คำนวณ':'บันทึกแผน'}>
  <div className="form-grid">
  <label className="field full">ชื่อรายการ<input required={!simulate} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
- {!simulate&&<label className="field full">ประเภทแผน<select disabled={Boolean(original)} value={kind} onChange={e=>{setKind(e.target.value as Plan['kind']);setPreview(null)}}><option value="recurring">รายจ่ายประจำ</option><option value="once">จ่ายครั้งเดียว</option><option value="installment">ผ่อน / สินเชื่อ</option></select></label>}
+ {!simulate&&<div className="full"><SearchSelect label="ประเภทแผน" searchable={false} disabled={Boolean(original)} value={kind}
+  onChange={value=>{setKind(value as Plan['kind']);setPreview(null)}}
+  options={[{value:'recurring',label:'รายจ่ายประจำ'},{value:'once',label:'จ่ายครั้งเดียว'},{value:'installment',label:'ผ่อน / สินเชื่อ'}]}/></div>}
  {!locked&&<>
  <div className="full"><SearchSelect label="หมวดหมู่" required value={categoryId} options={categories.map(c=>({value:c.id,label:c.icon+' '+c.name}))} onChange={v=>{setCategory(v);setChild('')}}/></div>
  <SearchSelect label="หมวดย่อย" value={child} options={[{value:'',label:'ไม่ระบุ'},...(cat?.children.filter(c=>!c.archived||c.id===original?.subcategoryId).map(c=>({value:c.id,label:c.name}))??[])]} onChange={setChild}/>
  <SearchSelect label="วิธีชำระ" value={method} options={[{value:'',label:'ไม่ระบุ'},...workspace.methods.items.filter(m=>!m.archived||m.id===original?.methodId).map(m=>({value:m.id,label:m.name}))]} onChange={setMethod}/>
- {kind==='installment'&&<><label className="field">รูปแบบผ่อน<select value={mode} onChange={e=>{setMode(e.target.value as Installment['mode']);setPreview(null)}}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label className="field">ประเภทหนี้<select value={debtType} onChange={e=>setDebtType(e.target.value)}><option value="installment">ผ่อนสินค้า</option><option value="loan">สินเชื่อ</option><option value="paylater">PayLater</option><option value="other">อื่น ๆ</option></select></label></>}
+ {kind==='installment'&&<>
+  <SearchSelect label="รูปแบบผ่อน" searchable={false} value={mode} onChange={value=>{setMode(value as Installment['mode']);setPreview(null)}}
+   options={Object.entries(modes).map(([value,label])=>({value,label}))}/>
+  <SearchSelect label="ประเภทหนี้" searchable={false} value={debtType} onChange={setDebtType}
+   options={[{value:'installment',label:'ผ่อนสินค้า'},{value:'loan',label:'สินเชื่อ'},{value:'paylater',label:'PayLater'},{value:'other',label:'อื่น ๆ'}]}/>
+ </>}
  {(kind!=='installment'||mode!=='custom')&&<><label className="field">{kind==='installment'?mode==='fixed'?'ยอดต่องวด (บาท)':'เงินต้นก่อนดาวน์ (บาท)':'ยอดชำระ (บาท)'}<input required inputMode="decimal" value={amount} onChange={e=>{setAmount(e.target.value);setPreview(null)}}/></label><DatePicker label="วันครบกำหนดแรก" value={first} onChange={v=>{setFirst(v);setPreview(null)}}/></>}
- {kind==='recurring'&&<><label className="field">จ่ายทุก (เดือน)<input required type="number" min={1} max={36} value={interval} onChange={e=>setInterval(Number(e.target.value))}/></label><label className="field">สิ้นสุด (ไม่บังคับ)<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label></>}
+ {kind==='recurring'&&<><label className="field">จ่ายทุก (เดือน)<input required type="number" min={1} max={36} value={interval} onChange={e=>setInterval(Number(e.target.value))}/></label><DatePicker label="สิ้นสุด (ไม่บังคับ)" value={end} onChange={setEnd} clearable/></>}
  {kind!=='installment'&&<label className="checkline full"><input type="checkbox" checked={estimated} onChange={e=>setEstimated(e.target.checked)}/>ยอดประมาณการ (ปรับยอดจริงเมื่อชำระ)</label>}
  {kind==='installment'&&<>
  {mode!=='custom'&&<label className="field">จำนวนงวด<input type="number" required min={1} max={60} value={count} onChange={e=>{setCount(Number(e.target.value));setPreview(null)}}/></label>}
  <label className="field">เงินดาวน์ (บาท)<input required inputMode="decimal" value={down} onChange={e=>{setDown(e.target.value);setPreview(null)}}/></label>
  {(mode==='fixed'||mode==='custom')&&<label className="field">เงินต้นหลังดาวน์ (ไม่บังคับ)<input inputMode="decimal" value={principal} onChange={e=>setPrincipal(e.target.value)}/></label>}
  {!simulate&&<label className="field">งวดที่จ่ายก่อนเริ่มใช้<input type="number" min={0} max={60} required value={prior} onChange={e=>setPrior(Number(e.target.value))}/></label>}
- {(mode==='flat'||mode==='reducing')&&<><label className="field">ดอกเบี้ย (%)<input inputMode="decimal" required value={rate} onChange={e=>setRate(e.target.value)}/></label><label className="field">อัตราต่อ<select value={ratePeriod} onChange={e=>setRatePeriod(e.target.value as 'year'|'month')}><option value="year">ปี</option><option value="month">เดือน</option></select></label><label className="field">ค่าธรรมเนียมรวม (บาท)<input inputMode="decimal" required value={fee} onChange={e=>setFee(e.target.value)}/></label></>}
+ {(mode==='flat'||mode==='reducing')&&<>
+  <label className="field">ดอกเบี้ย (%)<input inputMode="decimal" required value={rate} onChange={e=>setRate(e.target.value)}/></label>
+  <SearchSelect label="อัตราต่อ" searchable={false} value={ratePeriod} onChange={value=>setRatePeriod(value as 'year'|'month')}
+   options={[{value:'year',label:'ปี'},{value:'month',label:'เดือน'}]}/>
+  <label className="field">ค่าธรรมเนียมรวม (บาท)<input inputMode="decimal" required value={fee} onChange={e=>setFee(e.target.value)}/></label>
+ </>}
  {mode==='custom'&&<label className="field full">ตารางงวด (หนึ่งบรรทัดต่อหนึ่งงวด)<textarea required rows={5} value={custom} onChange={e=>setCustom(e.target.value)} placeholder="2027-01-25,1000,900,100,0"/><span className="small muted">วันที่, ยอดงวด, เงินต้น, ดอกเบี้ย, ค่าธรรมเนียม (บาท; ส่วนที่ไม่ทราบเว้นว่าง)</span></label>}
  <div className="full"><button className="button" type="button" onClick={()=>{try{setPreview(terms());setIssue('')}catch(e){setIssue(dataError(e));setPreview(null)}}}>ดูตารางชำระ</button>{issue&&<p className="error-text">{issue}</p>}{preview&&<><p className="small muted">ยอดผ่อนรวม {money(sumMinor(preview.rows.map(r=>r.amountMinor)))} · ไม่รวมดาวน์ {money(preview.downMinor)}</p><ScheduleTable rows={preview.rows}/></>}</div>
  </>}

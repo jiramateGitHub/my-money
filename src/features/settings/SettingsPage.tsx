@@ -29,9 +29,11 @@ function CategoryEditor({value,isNew,data,save,onClose}:{value:Category;isNew:bo
   return <Editor title={isNew?'เพิ่มหมวดหมู่':'แก้ไขหมวดหมู่'} description="เก็บถาวรแทนการลบ เพื่อรักษาประวัติเดิม" onClose={onClose} onSave={()=>save({key:'categories',value:{...data.categories,items:replace(data.categories.items,draft)}})}>
     <div className="form-grid">
       <label className="field full">ชื่อหมวดหมู่<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
-      <label className="field">ประเภท<select value={draft.type} disabled={!isNew} onChange={e=>patch({type:e.target.value as Category['type']})}><option value="income">รายรับ</option><option value="expense">รายจ่าย</option></select></label>
+      <SearchSelect label="ประเภท" searchable={false} value={draft.type} disabled={!isNew} onChange={type=>patch({type:type as Category['type']})}
+        options={[{value:'income',label:'รายรับ'},{value:'expense',label:'รายจ่าย'}]}/>
       <label className="field">ลำดับ<input type="number" min={0} max={9999} required value={draft.sortOrder} onChange={e=>patch({sortOrder:Number(e.target.value)})}/></label>
-      <label className="field">ไอคอน<select value={draft.icon} onChange={e=>patch({icon:e.target.value})}>{[...new Set([draft.icon,...icons])].map(icon=><option key={icon}>{icon}</option>)}</select></label>
+      <SearchSelect label="ไอคอน" searchable={false} value={draft.icon} onChange={icon=>patch({icon})}
+        options={[...new Set([draft.icon,...icons])].map(icon=>({value:icon,label:icon}))}/>
       <label className="field">สี<input className="color-input" type="color" value={draft.color} onChange={e=>patch({color:e.target.value})}/></label>
       <label className="checkline full"><input type="checkbox" checked={draft.archived} disabled={Boolean(draft.purpose)} onChange={e=>patch({archived:e.target.checked})}/>เก็บถาวร {draft.purpose?'(หมวดหลักไม่สามารถเก็บถาวรได้)':''}</label>
     </div>
@@ -55,7 +57,9 @@ function MethodEditor({value,isNew,data,save,onClose}:{value:PaymentMethod;isNew
   return <Editor title={isNew?'เพิ่มวิธีชำระ':'แก้ไขวิธีชำระ'} description="ใช้ระบุช่องทางจ่ายและรอบใบแจ้งยอดบัตร" onClose={onClose} onSave={saveMethod}>
     <div className="form-grid">
       <label className="field full">ชื่อวิธีชำระ<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
-      <label className="field">ประเภท<select value={draft.kind} disabled={!isNew} onChange={e=>{const kind=e.target.value as PaymentMethod['kind'];patch({kind,card:kind==='credit'?{limitMinor:null,cutDay:1,payDay:25}:undefined})}}>{methodKinds.map(kind=><option value={kind} key={kind}>{methodLabels[kind]}</option>)}</select></label>
+      <SearchSelect label="ประเภท" searchable={false} value={draft.kind} disabled={!isNew}
+        onChange={value=>{const kind=value as PaymentMethod['kind'];patch({kind,card:kind==='credit'?{limitMinor:null,cutDay:1,payDay:25}:undefined})}}
+        options={methodKinds.map(kind=>({value:kind,label:methodLabels[kind]}))}/>
       <label className="field">ผู้ให้บริการ<input maxLength={100} value={draft.provider} onChange={e=>patch({provider:e.target.value})}/></label>
       <label className="field">ลำดับ<input type="number" min={0} max={9999} value={draft.sortOrder} required onChange={e=>patch({sortOrder:Number(e.target.value)})}/></label>
       <label className="field">สี<input className="color-input" type="color" value={draft.color} onChange={e=>patch({color:e.target.value})}/></label>
@@ -93,11 +97,21 @@ function FinanceEditor({data,save,onClose}:{data:Workspace;save:Save;onClose:()=
       {moneyField('living','งบใช้จ่ายทั่วไป (บาท)')}{moneyField('other','รายจ่ายอื่นตามแผน (บาท)')}{moneyField('target','เป้าหมายเงินเหลือขั้นต่ำ (บาท)')}
     </div>
     <details className="subsection"><summary>งบประมาณแยกตามหมวด ({budgets.length})</summary><p className="small muted">ยอดรวมงบหมวดต้องไม่เกินงบใช้จ่ายทั่วไป</p>
-      {budgets.map((budget,i)=><div className="budget-row" key={i}><label className="field">หมวด<select value={budget.id} onChange={e=>setBudgets(old=>old.map((b,j)=>i===j?{...b,id:e.target.value}:b))}>{expenses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label className="field">บาท<input inputMode="decimal" required value={budget.amount} onChange={e=>setBudgets(old=>old.map((b,j)=>i===j?{...b,amount:e.target.value}:b))}/></label><button type="button" className="icon-button danger" aria-label="นำงบหมวดออก" onClick={()=>setBudgets(old=>old.filter((_,j)=>i!==j))}><X size={19}/></button></div>)}
+      {budgets.map((budget,i)=><div className="budget-row" key={i}>
+        <SearchSelect label="หมวด" value={budget.id} options={expenses.map(c=>({value:c.id,label:c.name}))} onChange={id=>setBudgets(old=>old.map((b,j)=>i===j?{...b,id}:b))}/>
+        <label className="field">บาท<input inputMode="decimal" required value={budget.amount} onChange={e=>setBudgets(old=>old.map((b,j)=>i===j?{...b,amount:e.target.value}:b))}/></label>
+        <button type="button" className="icon-button danger" aria-label="นำงบหมวดออก" onClick={()=>setBudgets(old=>old.filter((_,j)=>i!==j))}><X size={19}/></button>
+      </div>)}
       <button type="button" className="button compact" disabled={budgets.length>=expenses.length} onClick={()=>{const next=expenses.find(c=>!budgets.some(b=>b.id===c.id));if(next)setBudgets(old=>[...old,{id:next.id,amount:'0.00'}])}}><Plus size={16}/>เพิ่มงบหมวด</button>
     </details>
     <details className="subsection"><summary>รายได้ครั้งเดียว ({additions.length})</summary>
-      {additions.map(item=><div className="addition-row form-grid" key={item.id}><label className="field full">ชื่อรายได้<input required value={item.name} onChange={e=>setAdditions(old=>replace(old,{...item,name:e.target.value}))}/></label><DatePicker label="วันที่" value={item.date} onChange={date=>setAdditions(old=>replace(old,{...item,date}))}/><label className="field">บาท<input inputMode="decimal" required value={item.amount} onChange={e=>setAdditions(old=>replace(old,{...item,amount:e.target.value}))}/></label><label className="field">หมวด<select value={item.categoryId} onChange={e=>setAdditions(old=>replace(old,{...item,categoryId:e.target.value}))}>{income.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button type="button" className="button danger" onClick={()=>setAdditions(old=>old.filter(a=>a.id!==item.id))}>นำออก</button></div>)}
+      {additions.map(item=><div className="addition-row form-grid" key={item.id}>
+        <label className="field full">ชื่อรายได้<input required value={item.name} onChange={e=>setAdditions(old=>replace(old,{...item,name:e.target.value}))}/></label>
+        <DatePicker label="วันที่" value={item.date} onChange={date=>setAdditions(old=>replace(old,{...item,date}))}/>
+        <label className="field">บาท<input inputMode="decimal" required value={item.amount} onChange={e=>setAdditions(old=>replace(old,{...item,amount:e.target.value}))}/></label>
+        <SearchSelect label="หมวด" value={item.categoryId} options={income.map(c=>({value:c.id,label:c.name}))} onChange={categoryId=>setAdditions(old=>replace(old,{...item,categoryId}))}/>
+        <button type="button" className="button danger" onClick={()=>setAdditions(old=>old.filter(a=>a.id!==item.id))}>นำออก</button>
+      </div>)}
       <button type="button" className="button compact" onClick={()=>setAdditions(old=>[...old,{id:crypto.randomUUID(),date:bangkokToday(),name:'',amountMinor:0,amount:'',categoryId:draft.extraCategoryId}])}><Plus size={16}/>เพิ่มรายได้</button>
     </details>
     <details className="subsection"><summary>เงินสดตั้งต้น (ไม่บังคับ)</summary><div className="form-grid">{moneyField('opening','เงินสดต้นเดือน (บาท)',true)}<DatePicker label="เดือนตั้งต้น" mode="month" value={draft.openingMonth} onChange={openingMonth=>patch({openingMonth})}/></div></details>
@@ -107,7 +121,9 @@ function FinanceEditor({data,save,onClose}:{data:Workspace;save:Save;onClose:()=
 function PreferencesEditor({data,save,onClose}:{data:Workspace;save:Save;onClose:()=>void}){
   const [draft,setDraft]=useState(data.preferences)
   return <Editor title="การแสดงผล" description="ตั้งค่าการแสดงข้อมูลของ My Money" onClose={onClose} onSave={()=>save({key:'preferences',value:draft})}>
-    <label className="field">ช่วงคาดการณ์<select value={draft.forecastMonths} onChange={e=>setDraft({...draft,forecastMonths:Number(e.target.value) as 6|12})}><option value={6}>6 เดือน</option><option value={12}>12 เดือน</option></select></label>
+    <SearchSelect label="ช่วงคาดการณ์" searchable={false} value={String(draft.forecastMonths)}
+      onChange={months=>setDraft(old=>({...old,forecastMonths:months==='6'?6:12}))}
+      options={[{value:'6',label:'6 เดือน'},{value:'12',label:'12 เดือน'}]}/>
     <p className="muted small">ภาษาไทย · THB · เวลา Asia/Bangkok</p>
   </Editor>
 }
