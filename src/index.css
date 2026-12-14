@@ -188,10 +188,11 @@ strong { font-weight:650; }
 .select-trigger { display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:var(--control-radius);background:#fff;color:var(--text);text-align:left;font-weight:400;font-size:.92rem; }
 .select-trigger span { min-width:0;overflow-wrap:anywhere; }
 .select-trigger svg { flex:none;color:var(--primary); }
-.select-popup,.calendar-popup { border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px;box-shadow:0 5px 16px #20204a12;min-width:0; }
-.select-search { display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--muted);border:1px solid var(--line);border-radius:8px; }
+.anchored-popup { position:fixed;inset:auto;margin:0;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:inherit;padding:8px;box-shadow:0 10px 28px #20204a26;overflow:auto;overscroll-behavior:contain; }
+.select-search { position:sticky;top:0;display:flex;align-items:center;gap:6px;padding:0 8px;background:var(--surface);color:var(--muted);border:1px solid var(--line);border-radius:8px; }
+.select-search svg { flex:none; }
 .field .select-search input { border:0;min-height:40px;padding:6px 0; }
-.select-options { display:grid;max-height:220px;overflow:auto;margin-top:6px; }
+.select-options { display:grid;margin-top:6px; }
 .select-option { display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:9px;min-height:42px;border-radius:8px;font-weight:400;overflow-wrap:anywhere; }
 .select-option.highlighted,.select-option:hover { background:var(--soft);color:var(--primary-dark); }
 .select-option svg { flex:none;color:var(--primary); }
@@ -285,10 +286,7 @@ strong { font-weight:650; }
 @media(max-width:380px) { .custom-range { grid-template-columns:1fr; } .month-navigation { grid-template-columns:44px minmax(0,1fr) 44px;width:100%; } .ledger-amount { font-size:.86rem; } .cash-card strong { font-size:1rem; } .cash-label { font-size:.76rem; } }
 .calendar-day { min-height:44px; }
 .calendar-footer .error-text { flex-basis:100%; }
-/* Keep controls compact when an inline picker expands. */
 .form-grid { align-items:start; }
-.form-grid>.date-field:has(.calendar-popup),.custom-range>.date-field:has(.calendar-popup) { grid-column:1/-1; }
-.calendar-popup { width:100%;max-width:340px; }
 .filter-footer>.button { white-space:nowrap;flex:none; }
 @media(max-width:600px) {
   .ledger-filter-panel { gap:8px; }
