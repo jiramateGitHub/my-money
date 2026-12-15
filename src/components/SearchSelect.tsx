@@ -91,8 +91,8 @@ export function SearchSelect({label,value,options,onChange,placeholder='เล�
         <div id={id+'-list'} ref={list} role="listbox" aria-labelledby={id+'-label'} className="select-options"
           tabIndex={searchable?undefined:-1} aria-activedescendant={searchable?undefined:activeId} onKeyDown={searchable?undefined:handleOptionsKey}>
           {matches.map((option,i)=><button type="button" tabIndex={-1} role="option" aria-selected={option.value===value} disabled={option.disabled} id={id+'-option-'+i} key={option.value} className={'select-option'+(activeOption===option?' highlighted':'')} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(option)}><span>{option.label}</span>{option.value===value&&<Check size={16}/>}</button>)}
-          {!matches.length&&<p className="small muted select-empty">ไม่พบรายการ</p>}
         </div>
+        <p className="small muted select-empty" role="status">{matches.length?'':'ไม่พบรายการ'}</p>
       </div>
     </div>}
   </div>

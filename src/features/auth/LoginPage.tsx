@@ -31,13 +31,16 @@ export function LoginPage({notice=''}:{notice?:string}) {
   return <main className="login"><div className="login-card">
     <section className="login-content">
       <div className="brand"><span className="brand-icon"><Wallet size={23}/></span><span>My Money<small>Personal Finance</small></span></div>
-      <div className="login-intro"><span className="eyebrow">การเงินส่วนตัว</span><h1>จัดการเงินวันนี้<br/>วางแผนเดือนถัดไป</h1><p className="muted">บันทึกรับจ่าย วางแผนภาระ และเข้าใจเงินที่เหลือในทุกเดือน</p></div>
+      <div className="login-intro">
+        <h1>เข้าสู่ระบบ</h1>
+        <p className="muted">ใช้อีเมลและรหัสผ่านของบัญชี My Money</p>
+      </div>
       {!firebase&&<div className="notice" role="status"><Info size={19}/><div><strong>{missingConfig.length?'ยังไม่ได้ตั้งค่า Firebase':'การตั้งค่า Firebase ไม่ถูกต้อง'}</strong><p>ตรวจสอบการตั้งค่า Firebase และรายการบัญชีที่ได้รับอนุญาต</p>{missingConfig.length>0&&<details><summary>ค่าที่ต้องตั้ง</summary><ul>{missingConfig.map(key=><li key={key}><code>{key}</code></li>)}</ul></details>}</div></div>}
       <form className="form-stack" onSubmit={submit}>
         <label className="field">อีเมล<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="name@example.com" disabled={!firebase||busy}/></label>
         <label className="field">รหัสผ่าน<span className="password-field"><input type={visible?'text':'password'} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={!firebase||busy}/><button type="button" className="icon-button" aria-label={visible?'ซ่อนรหัสผ่าน':'แสดงรหัสผ่าน'} onClick={()=>setVisible(!visible)} disabled={!firebase||busy}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
-        {(message||notice)&&<p className={success?'success-text':'error-text'} role="status">{message||notice}</p>}
-        <button className="button primary" disabled={!firebase||busy} type="submit">{busy?'กำลังดำเนินการ…':'เข้าสู่ระบบ'}<ArrowRight size={18}/></button>
+        {(message||notice)&&<p className={success?'success-text':'error-text'} role={success?'status':'alert'}>{message||notice}</p>}
+        <button className="button primary" disabled={!firebase||busy} aria-busy={busy} type="submit">{busy?'กำลังดำเนินการ…':'เข้าสู่ระบบ'}<ArrowRight size={18}/></button>
         <button type="button" className="button ghost" disabled={!firebase||busy} onClick={()=>void reset()}>ลืมรหัสผ่าน</button>
       </form><p className="security-note"><LockKeyhole size={15}/>สำหรับบัญชีที่ได้รับอนุญาตเท่านั้น · ไม่มีการสมัครสมาชิก</p>
     </section>

@@ -9,6 +9,12 @@ export function Editor({title,description,children,onClose,onSave,saveLabel='บ
   const lock=useRef(false)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
+  const errorRef=useRef<HTMLParagraphElement>(null)
+  useEffect(()=>{
+    if(!error)return
+    errorRef.current?.focus()
+    errorRef.current?.scrollIntoView({block:'nearest'})
+  },[error])
   useEffect(()=>{
     const opener=document.activeElement instanceof HTMLElement?document.activeElement:null
     const element=dialog.current;element?.showModal()
@@ -22,8 +28,8 @@ export function Editor({title,description,children,onClose,onSave,saveLabel='บ
   return <dialog className="editor" ref={dialog} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();if(!lock.current)onClose()}}>
     <form onSubmit={submit} onInvalid={event=>{if(event.target instanceof HTMLElement){const details=event.target.closest('details');if(details)details.open=true}}}>
       <header className="editor-header"><div><h2 id={titleId}>{title}</h2><p className="muted">{description}</p></div><button className="icon-button" type="button" aria-label="ปิด" disabled={busy} onClick={onClose}><X size={21}/></button></header>
-      <div className="editor-body"><fieldset disabled={busy}>{children}</fieldset>{error&&<p className="error-text" role="alert">{error}</p>}</div>
-      <footer className="editor-footer"><button type="button" className="button" onClick={onClose} disabled={busy}>ยกเลิก</button><button className="button primary" type="submit" disabled={busy}>{busy?'กำลังบันทึก…':saveLabel}</button></footer>
+      <div className="editor-body"><fieldset disabled={busy}>{children}</fieldset>{error&&<p ref={errorRef} tabIndex={-1} className="error-text" role="alert">{error}</p>}</div>
+      <footer className="editor-footer"><button type="button" className="button" onClick={onClose} disabled={busy}>ยกเลิก</button><button className="button primary" type="submit" aria-busy={busy} disabled={busy}>{busy?'กำลังบันทึก…':saveLabel}</button></footer>
     </form>
   </dialog>
 }
