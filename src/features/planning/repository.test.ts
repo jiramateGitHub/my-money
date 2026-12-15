@@ -1,8 +1,8 @@
 import { beforeEach,describe,it,expect,vi } from 'vitest'
 import { seedWorkspace } from '../settings/schema'
-import { auditNew,emptyPlanning } from './domain'
+import { auditNew,buildOccurrences,emptyPlanning } from './domain'
 import type { Plan,PlanningData } from './domain'
-import { commitPlanning } from './repository'
+import { commitPlanning,preparePlanning } from './repository'
 const db=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),writes:0}))
 vi.mock('../../lib/firestore',()=>({ownerDb:()=>({})}))
 vi.mock('firebase/firestore',async importOriginal=>{
@@ -34,5 +34,21 @@ describe('planning commit revision guards (mock SDK)',()=>{
   db.docs.set(root+'/configs/finance',{...ws.finance,revision:2})
   await expect(commitPlanning('test-owner',data,ws,{kind:'payment',eventId:'bill',id:'payment',date:'2026-12-09',amount:400,methodId:'cash'})).rejects.toThrow()
   expect(db.writes).toBe(0)
+ })
+ it('settles two overdue cycles with one revision update to their shared plan',()=>{
+  const recurring:Plan={...plan,kind:'recurring',terms:{startDate:'2026-11-10',endDate:null,intervalMonths:1,amountMinor:1000,estimated:false}}
+  const payments=[
+   {eventId:'bill:2026-11-10',id:'nov-payment',amount:1000},
+   {eventId:'bill:2026-12-10',id:'dec-payment',amount:1000},
+  ]
+  const today='2026-12-15'
+  const input={...data,plans:[recurring]}
+  const command={kind:'payOverdue' as const,payments,date:today,methodId:'cash'}
+  const result=preparePlanning(input,ws,command,today)
+  const events=buildOccurrences(result.data,ws,today)
+  expect(result.writes.map(w=>w.path)).toEqual(['plans/bill','transactions/nov-payment','transactions/dec-payment'])
+  expect(result.data.plans[0].revision).toBe(recurring.revision+1)
+  expect(payments.map(p=>events.get(p.eventId)?.cashRemaining)).toEqual([0,0])
+  expect(()=>preparePlanning(result.data,ws,command,today)).toThrow()
  })
 })

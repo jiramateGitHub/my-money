@@ -27,6 +27,8 @@ export const tripSchema=z.object({id,name,startDate:date.nullable(),archived:z.b
 export const tripsSchema=z.object({...meta,items:z.array(tripSchema).max(500)})
 export type Trip=z.infer<typeof tripSchema>
 export const tripLabel=(trip:Trip)=>trip.name+(trip.startDate?' · '+dateLabel(trip.startDate):'')+(trip.archived?' (เก็บถาวร)':'')
+export const compareTripsByStartDate=(a:Trip,b:Trip)=>
+  (b.startDate??'').localeCompare(a.startDate??'')||a.name.localeCompare(b.name,'th')||a.id.localeCompare(b.id)
 export const categoriesSchema = z.object({...meta,items:z.array(categorySchema).max(200)})
 export const methodsSchema = z.object({...meta,items:z.array(methodSchema).max(100)})
 export const preferencesSchema = z.object({...meta,locale:z.literal('th-TH'),currency:z.literal('THB'),timezone:z.literal('Asia/Bangkok'),forecastMonths:z.union([z.literal(6),z.literal(12)])})

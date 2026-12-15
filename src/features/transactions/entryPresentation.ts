@@ -1,4 +1,5 @@
 import { bangkokToday } from '../../lib/dates'
+import { compareTripsByStartDate } from '../settings/schema'
 import type { Trip, Workspace } from '../settings/schema'
 import type { Entry, EntryDraft } from './domain'
 
@@ -10,9 +11,7 @@ export function defaultTransferId(workspace:Workspace):string|null {
 
 export function orderedEntryTrips(trips:readonly Trip[],originalTripId?:string|null):Trip[] {
   return trips.filter(t=>!t.archived||t.id===originalTripId).sort((a,b)=>
-    Number(a.archived)-Number(b.archived)||
-    (b.startDate??'').localeCompare(a.startDate??'')||
-    a.name.localeCompare(b.name,'th')||a.id.localeCompare(b.id))
+    Number(a.archived)-Number(b.archived)||compareTripsByStartDate(a,b))
 }
 
 export function initialEntryDraft(workspace:Workspace,type:Entry['type'],original?:Entry,today=bangkokToday()):EntryDraft {

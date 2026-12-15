@@ -18,11 +18,11 @@ import type { Occurrence,Plan,Statement,PlanningData } from './domain'
 import { commitPlanning,loadPlanning,planningKey } from './repository'
 import type { PlanningCommand } from './repository'
 import { PlanEditor,ScheduleTable } from './PlanEditor'
-import { PaymentEditor,AdjustEditor } from './PaymentEditor'
+import { PaymentEditor,OverduePaymentEditor,AdjustEditor } from './PaymentEditor'
 import { StatementEditor } from './StatementEditor'
 
 const kindLabels:Record<Occurrence['kind'],string>={recurring:'รายจ่ายประจำ',once:'จ่ายครั้งเดียว',installment:'ผ่อน / สินเชื่อ',down:'เงินดาวน์',statement:'ใบแจ้งยอด',estimate:'รอใบแจ้งยอด',pending:'รอดำเนินการ',income:'รายรับตามแผน',other:'รายจ่ายอื่น'}
-type Dialog={type:'plan';plan?:Plan}|{type:'simulate'}|{type:'payment';event:Occurrence;edit?:Entry;initialEntry?:Entry}|{type:'adjust';event:Occurrence}|{type:'statement';card:PaymentMethod;statement?:Statement;month?:string}|{type:'deletePayment';event:Occurrence;entry:Entry}|{type:'deleteStatement';statement:Statement}|{type:'status';plan:Plan;status:Plan['status']}
+type Dialog={type:'plan';plan?:Plan}|{type:'simulate'}|{type:'payment';event:Occurrence;edit?:Entry;initialEntry?:Entry}|{type:'payOverdue';events:Occurrence[];estimateCount:number}|{type:'adjust';event:Occurrence}|{type:'statement';card:PaymentMethod;statement?:Statement;month?:string}|{type:'deletePayment';event:Occurrence;entry:Entry}|{type:'deleteStatement';statement:Statement}|{type:'status';plan:Plan;status:Plan['status']}
 function lockedPlan(plan:Plan,events:Map<string,Occurrence>,data:PlanningData,today:string){
  return [...events.values()].some(e=>e.ownerId===plan.id&&(e.date<today||e.historical||e.payments.length||e.coveredBy||data.adjustments.some(a=>a.occurrenceId===e.id)))
 }
@@ -77,6 +77,8 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
  if(result.isPending)return <section className="panel state-box" role="status">กำลังโหลดแผนและรายการที่เกี่ยวข้อง…</section>
  if(result.isError||calculated.error||!data)return <section className="panel state-box" role="alert"><h2>โหลดแผนไม่สำเร็จ</h2><p>{dataError(calculated.error??result.error)}</p><button className="button" onClick={()=>void result.refetch()}>ลองใหม่</button></section>
  const due=dueFor(events,month,today),outstanding=due.filter(e=>e.cashRemaining>0),settled=due.filter(e=>!e.cashRemaining)
+ const overdue=outstanding.filter(e=>e.date<today)
+ const payableOverdue=overdue.filter(e=>e.kind!=='estimate')
  const total=sumMinor(due.map(e=>e.amount)),paid=sumMinor(due.map(e=>Math.min(e.amount,e.paid))),rolled=sumMinor(due.map(e=>e.rolled)),remaining=sumMinor(outstanding.map(e=>e.cashRemaining))
  const cards=workspace.methods.items.filter(m=>m.kind==='credit'&&(!m.archived||data.statements.some(s=>s.cardId===m.id)||[...events.values()].some(e=>e.cardId===m.id&&e.remaining)))
  const cardFor=(id:string|undefined)=>cards.find(c=>c.id===id)
@@ -115,7 +117,13 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
  <section className="panel plan-period"><div><h2>กำหนดจ่ายตามเดือน</h2><p className="small muted">รวมยอดเกินกำหนดในเดือนปัจจุบัน</p></div><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>setMonth(shiftMonth(month,-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={month} onChange={m=>{if(m<=shiftMonth(currentMonth(),97))setMonth(m)}}/><button className="icon-button" aria-label="เดือนถัดไป" disabled={month>=shiftMonth(currentMonth(),97)} onClick={()=>setMonth(shiftMonth(month,1))}><ChevronRight size={19}/></button></div><button className="icon-button" aria-label="โหลดแผนใหม่" disabled={result.isFetching||mutation.isPending} onClick={()=>void result.refetch()}><RefreshCw size={18} className={result.isFetching?'animate-spin':''}/></button></section>
  <div className="ledger-summary"><section className="panel cash-card"><div className="cash-label">ยอดตามกำหนด</div><strong>{money(total)}</strong><p className="small muted">{due.length} รายการ</p></section><section className="panel cash-card income"><div className="cash-label">จ่ายแล้ว</div><strong>{money(paid)}</strong><p className="small muted">{rolled? 'ยกยอด '+money(rolled):settled.length+' รายการปิดแล้ว'}</p></section><section className="panel cash-card remaining"><div className="cash-label">ยังต้องจ่าย</div><strong>{money(remaining)}</strong><p className="small muted">{outstanding.length} รายการ</p></section></div>
  <div className="plan-workspace plan-due-workspace">
-   <section className="panel plan-overdue settings-stack plan-due-main"><div className="panel-head"><h2>เกินกำหนด</h2><span className="tag">{outstanding.filter(e=>e.date<today).length} รายการ</span></div>{outstanding.filter(e=>e.date<today).map(row)}{!outstanding.some(e=>e.date<today)&&<p className="small muted">ไม่มีรายการเกินกำหนด</p>}</section>
+   <section className="panel plan-overdue settings-stack plan-due-main">
+    <div className="panel-head"><h2>เกินกำหนด</h2><div className="heading-actions">
+     <span className="tag">{overdue.length} รายการ</span>
+     {payableOverdue.length>0&&<button type="button" className="button primary compact" disabled={mutation.isPending} onClick={()=>open({type:'payOverdue',events:payableOverdue,estimateCount:overdue.length-payableOverdue.length})}>ชำระทั้งหมด</button>}
+    </div></div>
+    {overdue.length?overdue.map(row):<p className="small muted">ไม่มีรายการเกินกำหนด</p>}
+   </section>
    <section className="panel plan-outstanding settings-stack plan-due-side"><h2>ยอดค้างตามประเภท</h2><dl className="summary-list">{Object.entries(kindLabels).map(([kind,label])=>({kind,label,amount:sumMinor(outstanding.filter(e=>e.kind===kind).map(e=>e.cashRemaining))})).filter(v=>v.amount>0).map(v=><div key={v.kind}><dt>{v.label}</dt><dd>{money(v.amount)}</dd></div>)}</dl>{!remaining&&<p className="small muted">ไม่มียอดค้าง</p>}</section>
    <section className="panel plan-upcoming"><h2>กำลังจะถึงกำหนด</h2>{outstanding.filter(e=>e.date>=today).map(row)}{!outstanding.some(e=>e.date>=today)&&<div className="state-box plan-empty"><Wallet/><p>ไม่มีรายการที่ต้องจ่ายเพิ่ม</p></div>}</section>
    <section className="panel plan-settled"><details><summary className="plan-summary-trigger">จ่ายครบ / ปิดแล้ว ({settled.length})</summary>{settled.map(row)}</details></section>
@@ -143,6 +151,7 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
  {dialog?.type==='plan'&&<PlanEditor workspace={workspace} original={dialog.plan} locked={!!dialog.plan&&data.plans.some(p=>p.id===dialog.plan?.id)&&lockedPlan(dialog.plan,events,data,today)} onClose={close} save={async plan=>{await save({kind:'plan',plan});setTab('all');setSimulation(null)}}/>}
  {dialog?.type==='simulate'&&<PlanEditor workspace={workspace} simulate onClose={close} save={async()=>{}} onSimulation={setSimulation}/>}
  {dialog?.type==='payment'&&<PaymentEditor uid={uid} workspace={workspace} event={dialog.event} edit={dialog.edit} initialEntry={dialog.initialEntry} onClose={close} save={async c=>{await save(c);if(sourceId)clearLink()}}/>}
+ {dialog?.type==='payOverdue'&&<OverduePaymentEditor events={dialog.events} estimateCount={dialog.estimateCount} workspace={workspace} onClose={close} save={save}/>}
  {dialog?.type==='adjust'&&<AdjustEditor event={dialog.event} onClose={close} save={save}/>}
  {dialog?.type==='statement'&&<StatementEditor card={dialog.card} data={data} events={events} original={dialog.statement} initialMonth={dialog.month} onClose={close} save={async statement=>{await save({kind:'statement',statement,create:!dialog.statement});setTab('cards')}}/>}
  {dialog?.type==='deletePayment'&&<Editor title="ลบยอดชำระ" description="ยอดคงเหลือจะเปิดกลับตามยอดที่ลบ" onClose={close} saveLabel="ยืนยันลบ" onSave={()=>save({kind:'payment',eventId:dialog.event.id,id:dialog.entry.id,amount:dialog.entry.amountMinor,date:dialog.entry.date,methodId:dialog.entry.paymentMethodId,edit:dialog.entry,remove:true})}><p>{dialog.entry.title} · {money(dialog.entry.amountMinor)}</p></Editor>}

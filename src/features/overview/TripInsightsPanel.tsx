@@ -4,7 +4,7 @@ import { SearchSelect } from '../../components/SearchSelect'
 import { money } from '../../lib/money'
 import { dateLabel } from '../../lib/dates'
 import { dataError } from '../../lib/errors'
-import { tripLabel } from '../settings/schema'
+import { compareTripsByStartDate,tripLabel } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
 import type { Entry } from '../transactions/domain'
 import { loadTripEntries,tripTransactionsKey } from '../transactions/repository'
@@ -28,7 +28,7 @@ export function TripInsights({uid,period,entries,workspace,today}:{uid:string;pe
  }
  return <section className="panel trip-insights">
  <div className="panel-head"><div><h2>สรุปรายจ่ายตามทริป</h2><p className="small muted">รายจ่ายโดยตรง ไม่รวมยอดชำระที่เชื่อมแผน</p></div></div>
- <SearchSelect label="เลือกทริป" value={trip} options={[{value:'',label:'ทุกทริปในช่วงรายงาน'},...workspace.trips.items.map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={chooseTrip}/>
+ <SearchSelect label="เลือกทริป" value={trip} options={[{value:'',label:'ทุกทริปในช่วงรายงาน'},...workspace.trips.items.toSorted(compareTripsByStartDate).map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={chooseTrip}/>
  {trip&&<label className="small"><input type="checkbox" checked={useReportPeriod} onChange={event=>setUseReportPeriod(event.target.checked)}/> ใช้ช่วงวันที่ของรายงาน</label>}
  <p className="small muted">{scope}</p>
  {allDates&&history.isError?<div role="alert"><p className="error-text">{dataError(history.error)}</p><button type="button" className="button compact" disabled={history.isFetching} onClick={()=>void history.refetch()}>ลองโหลดรายจ่ายทริปอีกครั้ง</button></div>

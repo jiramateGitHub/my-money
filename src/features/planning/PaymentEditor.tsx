@@ -8,10 +8,25 @@ import { minorInput,money,parseMinor } from '../../lib/money'
 import { dataError } from '../../lib/errors'
 import { loadMonth,transactionsKey } from '../transactions/repository'
 import type { Entry } from '../transactions/domain'
+import { sumMinor } from '../transactions/domain'
 import type { Workspace } from '../settings/schema'
 import { matchingEntries } from './domain'
 import type { Occurrence } from './domain'
 import type { PlanningCommand } from './repository'
+export function OverduePaymentEditor({events,estimateCount,workspace,save,onClose}:{events:Occurrence[];estimateCount:number;workspace:Workspace;save:(c:PlanningCommand)=>Promise<void>;onClose:()=>void}){
+ const [payments]=useState(()=>events.map(e=>({eventId:e.id,id:crypto.randomUUID(),amount:e.cashRemaining})))
+ const [date,setDate]=useState(bangkokToday)
+ const [method,setMethod]=useState('')
+ const total=sumMinor(payments.map(p=>p.amount))
+ return <Editor title="ชำระทั้งหมด" description={payments.length+' รายการ · '+money(total)} onClose={onClose} saveLabel="ยืนยันชำระทั้งหมด" onSave={()=>save({kind:'payOverdue',payments,date,methodId:method||null})}>
+  <div className="form-grid">
+   <DatePicker label="วันที่ชำระจริง" value={date} onChange={setDate}/>
+   <SearchSelect label="วิธีชำระเงินจริง" value={method} options={[{value:'',label:'ไม่ระบุ'},...workspace.methods.items.filter(m=>m.kind!=='credit'&&!m.archived).map(m=>({value:m.id,label:m.name}))]} onChange={setMethod}/>
+   {estimateCount>0&&<p className="small muted full">มี {estimateCount} รายการที่ต้องยืนยันใบแจ้งยอดก่อนชำระ</p>}
+  </div>
+ </Editor>
+}
+
 export function PaymentEditor({uid,event,workspace,edit,initialEntry,save,onClose}:{uid:string;event:Occurrence;workspace:Workspace;edit?:Entry;initialEntry?:Entry;save:(c:PlanningCommand)=>Promise<void>;onClose:()=>void}){
  const id=useRef(crypto.randomUUID())
  const [date,setDate]=useState(edit?.date??initialEntry?.date??bangkokToday())

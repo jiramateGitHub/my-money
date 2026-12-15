@@ -35,11 +35,14 @@ export async function loadPlanning(uid:string,signal?:AbortSignal):Promise<Plann
   const entries=await readAll(uid,'transactions',[where('planningRelevant','==',true)],signal)
   return {financeHistory:history.map(s=>financeSchema.parse(s.data())),plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),entries:entries.map(s=>transactionSchema.parse({...s.data(),id:s.id}))}
 }
+type PaymentCommand={kind:'payment';eventId:string;id:string;amount:number;date:string;methodId:string|null;existing?:Entry;edit?:Entry;remove?:boolean;finalize?:boolean}
+type AdjustmentCommand={kind:'adjust';eventId:string;due:string|null;amount:number|null;cancelled?:boolean}
 type Command=
   | {kind:'plan';plan:Plan}
   | {kind:'statement';statement:Statement;remove?:boolean;create?:boolean}
-  | {kind:'adjust';eventId:string;due:string|null;amount:number|null;cancelled?:boolean}
-  | {kind:'payment';eventId:string;id:string;amount:number;date:string;methodId:string|null;existing?:Entry;edit?:Entry;remove?:boolean;finalize?:boolean}
+  | AdjustmentCommand
+  | PaymentCommand
+  | {kind:'payOverdue';payments:Pick<PaymentCommand,'eventId'|'id'|'amount'>[];date:string;methodId:string|null}
 export type PlanningCommand=Command
 type ChangedEntry={entry:Entry;oldMonth?:string}
 export type PlanningResult={data:PlanningData;entries:ChangedEntry[]}
@@ -87,6 +90,18 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     if(v.planningRelevant&&!v.deletedAt)next.entries=[...next.entries,v]
     changed.push({entry:v,oldMonth:old?.month})
   }
+  function applyOccurrenceChange(command:PaymentCommand|AdjustmentCommand){
+    const e=events.get(command.eventId)
+    if(!e||e.kind==='estimate'||e.historical||e.coveredBy)throw Error('รายการนี้ต้องจัดการจากใบแจ้งยอดหรือแผนต้นทาง')
+    if(command.kind==='adjust'){
+      if(e.pendingEntry)throw Error('ปรับรายการรอดำเนินการจากสมุดรายการ')
+      if(command.amount!==null&&(!e.estimated||!['recurring','once','other','income'].includes(e.kind)||command.amount<e.paid+e.rolled||command.amount<=0))throw Error('ปรับยอดได้เฉพาะยอดประมาณการและต้องไม่ต่ำกว่ายอดชำระแล้ว')
+      touch(e)
+      ensureAdjustment(e,{rescheduledDate:command.due,amountMinor:command.amount??findAdjustment(e.id)?.amountMinor??null,finalized:command.amount!==null||findAdjustment(e.id)?.finalized===true,...(command.cancelled!==undefined?{cancelled:command.cancelled}:{})})
+      return
+    }
+    applyPayment(command,e)
+  }
   if(command.kind==='plan'){
     const p=planSchema.parse(command.plan),old=findPlan(p.id)
     if(old&&p.revision!==old.revision)throw conflict()
@@ -130,41 +145,42 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     cycleGuard(s)
     if(command.remove){write('statements/'+s.id,old);next={...next,statements:next.statements.filter(v=>v.id!==s.id)}}
     else statement(s)
-  }else{
-    const e=events.get(command.eventId)
-    if(!e||e.kind==='estimate'||e.historical||e.coveredBy)throw Error('รายการนี้ต้องจัดการจากใบแจ้งยอดหรือแผนต้นทาง')
-    if(command.kind==='adjust'){
-      if(e.pendingEntry)throw Error('ปรับรายการรอดำเนินการจากสมุดรายการ')
-      if(command.amount!==null&&(!e.estimated||!['recurring','once','other','income'].includes(e.kind)||command.amount<e.paid+e.rolled||command.amount<=0))throw Error('ปรับยอดได้เฉพาะยอดประมาณการและต้องไม่ต่ำกว่ายอดชำระแล้ว')
-      touch(e)
-      ensureAdjustment(e,{rescheduledDate:command.due,amountMinor:command.amount??findAdjustment(e.id)?.amountMinor??null,finalized:command.amount!==null||findAdjustment(e.id)?.finalized===true,...(command.cancelled!==undefined?{cancelled:command.cancelled}:{})})
-    }else{
-      const {existing,edit,remove,amount,date,methodId}=command
-      const old=edit??existing??e.pendingEntry
-      if(edit&&(!e.payments.some(p=>p.id===edit.id&&p.revision===edit.revision)))throw conflict()
-      if(existing&&(!matchingEntries(e,[existing]).length||amount!==existing.amountMinor||existing.status==='settled'&&(date!==existing.date||methodId!==existing.paymentMethodId)))throw Error('รายการเดิมไม่ตรงกับแผนหรือถูกเชื่อมแล้ว')
-      if(remove&&!edit)throw Error('ไม่มีรายการชำระที่จะลบ')
-      if(!remove&&(e.cancelled||!Number.isSafeInteger(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>today))throw Error('ระบุยอดชำระและวันที่ไม่เกินวันนี้')
-      if(!remove&&methodId&&!ws.methods.items.some(m=>m.id===methodId&&m.kind!=='credit'&&(!m.archived||old?.paymentMethodId===m.id)))throw Error('เลือกวิธีจ่ายเงินจริง')
-      const max=e.remaining+(edit?.amountMinor??0)
-      const target=e.paid-(edit?.amountMinor??0)+amount
-      if(!remove&&command.finalize){
-        if(!e.estimated||!['recurring','once','other','income'].includes(e.kind))throw Error('ปรับยอดจริงได้เฉพาะบิลประมาณการ')
-        ensureAdjustment(e,{amountMinor:target,finalized:true})
-      }else if(!remove&&amount>max)throw Error('ยอดชำระเกินยอดคงเหลือ')
-      touch(e)
-      if(remove&&edit){updateEntry({...edit,deletedAt:now,planningRelevant:false},edit)}
-      else {
-        const pending=e.pendingEntry
-        const source=old
-        if(pending&&amount<pending.amountMinor){
-          // Partial pending: preserve the original remainder, create one actual entry.
-          updateEntry({...pending,amountMinor:pending.amountMinor-amount},pending)
-        }
-        const useOld=!(pending&&amount<pending.amountMinor)?source:undefined
-        const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending,note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
-        updateEntry({...auditNew(),...fields,id:useOld?.id??command.id,deletedAt:null},useOld)
+  }else if(command.kind==='payOverdue'){
+    const {payments,date,methodId}=command
+    if(!payments.length||new Set(payments.map(p=>p.eventId)).size!==payments.length||new Set(payments.map(p=>p.id)).size!==payments.length)throw conflict()
+    for(const payment of payments){
+      const e=events.get(payment.eventId)
+      if(!e||e.type!=='expense'||e.date>=today||e.cashRemaining!==payment.amount)throw conflict()
+      applyOccurrenceChange({...payment,kind:'payment',date,methodId})
+    }
+  }else applyOccurrenceChange(command)
+
+  function applyPayment(command:PaymentCommand,e:Occurrence){
+    const {existing,edit,remove,amount,date,methodId}=command
+    const old=edit??existing??e.pendingEntry
+    if(edit&&(!e.payments.some(p=>p.id===edit.id&&p.revision===edit.revision)))throw conflict()
+    if(existing&&(!matchingEntries(e,[existing]).length||amount!==existing.amountMinor||existing.status==='settled'&&(date!==existing.date||methodId!==existing.paymentMethodId)))throw Error('รายการเดิมไม่ตรงกับแผนหรือถูกเชื่อมแล้ว')
+    if(remove&&!edit)throw Error('ไม่มีรายการชำระที่จะลบ')
+    if(!remove&&(e.cancelled||!Number.isSafeInteger(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>today))throw Error('ระบุยอดชำระและวันที่ไม่เกินวันนี้')
+    if(!remove&&methodId&&!ws.methods.items.some(m=>m.id===methodId&&m.kind!=='credit'&&(!m.archived||old?.paymentMethodId===m.id)))throw Error('เลือกวิธีจ่ายเงินจริง')
+    const max=e.remaining+(edit?.amountMinor??0)
+    const target=e.paid-(edit?.amountMinor??0)+amount
+    if(!remove&&command.finalize){
+      if(!e.estimated||!['recurring','once','other','income'].includes(e.kind))throw Error('ปรับยอดจริงได้เฉพาะบิลประมาณการ')
+      ensureAdjustment(e,{amountMinor:target,finalized:true})
+    }else if(!remove&&amount>max)throw Error('ยอดชำระเกินยอดคงเหลือ')
+    touch(e)
+    if(remove&&edit){updateEntry({...edit,deletedAt:now,planningRelevant:false},edit)}
+    else {
+      const pending=e.pendingEntry
+      const source=old
+      if(pending&&amount<pending.amountMinor){
+        // Partial pending: preserve the original remainder, create one actual entry.
+        updateEntry({...pending,amountMinor:pending.amountMinor-amount},pending)
       }
+      const useOld=!(pending&&amount<pending.amountMinor)?source:undefined
+      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending,note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
+      updateEntry({...auditNew(),...fields,id:useOld?.id??command.id,deletedAt:null},useOld)
     }
   }
   // All references and totals must still be internally consistent before commit.
