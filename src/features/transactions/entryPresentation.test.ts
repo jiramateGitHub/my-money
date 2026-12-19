@@ -26,6 +26,19 @@ describe('entry presentation defaults',()=>{
       expect(repeatDraft(original,ws,today).paymentMethodId).toBe(paymentMethodId)
     }
   })
+  it('uses the remembered trip only for new expenses and only while it is active',()=>{
+    const ws=seedWorkspace('2026-12')
+    ws.trips.items.push({id:'active',name:'Active',startDate:null,archived:false})
+    const fresh=initialEntryDraft(ws,'expense',undefined,today,'active')
+    expect(fresh.tripId).toBe('active')
+    expect(initialEntryDraft(ws,'income',undefined,today,'active').tripId).toBeNull()
+    const fields=makeFields({...fresh,tripId:null,title:'QA',categoryId:'food',amountMinor:100},ws,undefined,today)
+    const original:Entry={...fields,id:'qa',schemaVersion:1,revision:1,createdAt:Timestamp.fromMillis(0),updatedAt:Timestamp.fromMillis(0),deletedAt:null}
+    expect(initialEntryDraft(ws,'expense',original,today,'active').tripId).toBeNull()
+    ws.trips.items[0].archived=true
+    expect(initialEntryDraft(ws,'expense',undefined,today,'active').tripId).toBeNull()
+    expect(initialEntryDraft(ws,'expense',undefined,today,'missing').tripId).toBeNull()
+  })
   it('requires explicit card selection and preserves ordinary user choice on type change',()=>{
     const ws=seedWorkspace('2026-12')
     const fresh=initialEntryDraft(ws,'expense',undefined,today)

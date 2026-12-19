@@ -14,9 +14,10 @@ export function orderedEntryTrips(trips:readonly Trip[],originalTripId?:string|n
     Number(a.archived)-Number(b.archived)||compareTripsByStartDate(a,b))
 }
 
-export function initialEntryDraft(workspace:Workspace,type:Entry['type'],original?:Entry,today=bangkokToday()):EntryDraft {
+export function initialEntryDraft(workspace:Workspace,type:Entry['type'],original?:Entry,today=bangkokToday(),lastExpenseTripId?:string|null):EntryDraft {
   if(original)return {type:original.type,title:original.title,date:original.date,amountMinor:original.amountMinor,categoryId:original.categoryId,subcategoryId:original.subcategoryId,paymentMethodId:original.paymentMethodId,status:original.status,treatment:original.treatment,note:original.note,tripId:original.tripId??null}
-  return {type,title:'',date:today,amountMinor:0,categoryId:'',subcategoryId:null,paymentMethodId:defaultTransferId(workspace),status:'settled',treatment:'ordinary',note:''}
+  const tripId=type==='expense'?workspace.trips.items.find(trip=>trip.id===lastExpenseTripId&&!trip.archived)?.id:null
+  return {type,title:'',date:today,amountMinor:0,categoryId:'',subcategoryId:null,paymentMethodId:defaultTransferId(workspace),status:'settled',treatment:'ordinary',note:'',tripId:tripId??null}
 }
 
 // A type change keeps a valid ordinary choice (including explicit no-method).

@@ -24,6 +24,10 @@ const pageSize=50
 type Editing={type:Entry['type'];original?:Entry}
 export default function TransactionsPage({uid,workspace}:{uid:string;workspace:Workspace}){
   const [params,setParams]=useSearchParams()
+  const lastExpenseTripKey='my-money:last-expense-trip:'+uid
+  const [lastExpenseTripId,setLastExpenseTripId]=useState<string|null>(()=>{
+    try{return localStorage.getItem(lastExpenseTripKey)}catch{return null}
+  })
   const [filters,setFilters]=useState<Filters>(defaults)
   const [range,setRange]=useState(()=>monthRange(currentMonth()))
   const [rangeMode,setRangeMode]=useState<'month'|'custom'>('month')
@@ -62,6 +66,16 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const mutation=useMutation({
     mutationFn:(change:EntryChange)=>saveEntry(uid,change),
     onSuccess:async(entry,change)=>{
+      if(!change.original&&!change.remove&&entry.type==='expense'){
+        const tripId=entry.tripId??null
+        setLastExpenseTripId(tripId)
+        try{
+          if(tripId)localStorage.setItem(lastExpenseTripKey,tripId)
+          else localStorage.removeItem(lastExpenseTripKey)
+        }catch{
+          // The current page still remembers the trip when browser storage is unavailable.
+        }
+      }
       const affected=[...new Set([entry.month,change.original?.month].filter((month):month is string=>!!month))]
       await Promise.all(affected.map(month=>queryClient.cancelQueries({queryKey:transactionsKey(uid,month),exact:true})))
       for(const month of affected){
@@ -173,7 +187,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       </div>}
       </section>
     </>}
-    {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} onClose={closeEditor} save={save} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
+    {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} lastExpenseTripId={lastExpenseTripId} onClose={closeEditor} save={save} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
     {deleting&&<Editor title="ลบรายการ" description="รายการจะถูกเก็บประวัติแบบ soft delete และไม่นับในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?</p></Editor>}
   </>
 }
