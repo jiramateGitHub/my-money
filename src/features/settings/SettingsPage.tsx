@@ -136,7 +136,7 @@ function TripEditor({value,data,save,onClose}:{value:Trip;data:Workspace;save:Sa
  </Editor>
 }
 type Edit={kind:'trip';value:Trip}|{kind:'category';value:Category;isNew:boolean}|{kind:'method';value:PaymentMethod;isNew:boolean}|{kind:'finance'|'preferences'}
-export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:string;data:Workspace;refreshedAt:number;refresh:()=>void;refreshing:boolean}){
+export function SettingsPage({uid,accountEmail,data,refreshedAt,refresh,refreshing}:{uid:string;accountEmail:string;data:Workspace;refreshedAt:number;refresh:()=>void;refreshing:boolean}){
   const [edit,setEdit]=useState<Edit|null>(null)
   const [showArchived,setShowArchived]=useState(false)
   const [notice,setNotice]=useState('')
@@ -146,12 +146,20 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
   const activeMethods=data.methods.items.filter(m=>!m.archived)
   const close=()=>setEdit(null)
   return <>
-    <header className="page-heading"><div><h1>ตั้งค่า</h1><p>จัดการข้อมูลพื้นฐานและสมมติฐานการเงิน</p></div><button type="button" className="button" disabled={refreshing||mutation.isPending||!!edit} onClick={refresh}><RefreshCw size={17} className={refreshing?'animate-spin':''}/>โหลดข้อมูลใหม่</button></header>
+    <header className="page-heading section-banner settings-heading"><div><h1>ตั้งค่า</h1><p>จัดการข้อมูลพื้นฐานและสมมติฐานการเงิน</p></div><button type="button" className="button" disabled={refreshing||mutation.isPending||!!edit} onClick={refresh}><RefreshCw size={17} className={refreshing?'animate-spin':''}/>โหลดใหม่</button></header>
     <div className="settings-tools"><label className="checkline"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>แสดงข้อมูลที่เก็บถาวร</label><Link className="button" to="/reports">เปิดรายงาน</Link></div>
     {notice&&<p role="status" className="success-text status-message">{notice}</p>}
+    <nav className="settings-jumps" aria-label="ไปยังส่วนตั้งค่า">
+      {[['basics','ข้อมูลพื้นฐาน'],['budget','งบประมาณ'],['data-tools','จัดการข้อมูล']].map(([id,label])=>
+        <button type="button" key={id} onClick={()=>{
+          const target=document.getElementById(id)
+          target?.focus({preventScroll:true})
+          target?.scrollIntoView({block:'start'})
+        }}>{label}</button>)}
+    </nav>
     <div className="settings-layout">
       <div className="settings-stack">
-        <p className="settings-group-label">ข้อมูลพื้นฐาน</p>
+        <h2 tabIndex={-1} id="basics" className="settings-group-label">ข้อมูลพื้นฐาน</h2>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><FolderOpen size={20}/></span><div><h2>หมวดหมู่</h2><p className="small muted">{activeCategories.length} หมวดที่ใช้งาน</p></div></div></div>
           {(['income','expense'] as const).map(type=><details className="master-group" key={type}><summary><span>{type==='income'?'รายรับ':'รายจ่าย'}</span><span className="small muted">{activeCategories.filter(c=>c.type===type).length} หมวด</span><ChevronDown size={17}/></summary>
             <div className="master-list">{ordered(data.categories.items.filter(c=>c.type===type&&(showArchived||!c.archived))).map(category=><div className="master-row" key={category.id}><span className="category-icon" style={{background:category.color+'1a',color:category.color}}>{category.icon}</span><div className="master-name"><strong>{category.name}</strong><p className="small muted">{ordered(category.children.filter(c=>showArchived||!c.archived)).map(c=>c.name+(c.archived?' (เก็บถาวร)':'')).join(' · ')||'ไม่มีหมวดย่อย'}</p>{category.archived&&<span className="tag"><Archive size={13}/>เก็บถาวร</span>}</div><button className="icon-button" type="button" aria-label={'แก้ไข '+category.name} onClick={()=>setEdit({kind:'category',value:category,isNew:false})} disabled={refreshing}><Pencil size={17}/></button></div>)}</div>
@@ -165,14 +173,14 @@ export function SettingsPage({uid,data,refreshedAt,refresh,refreshing}:{uid:stri
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><MapPin size={20}/></span><div><h2>ทริป</h2><p className="small muted">{data.trips.items.filter(t=>!t.archived).length} ทริปที่ใช้งาน</p></div></div><button type="button" className="button compact" disabled={refreshing} onClick={()=>setEdit({kind:'trip',value:{id:crypto.randomUUID(),name:'',startDate:null,archived:false}})}><Plus size={17}/>เพิ่ม</button></div><p className="small muted">เลือกทริปได้เมื่อบันทึกรายจ่าย ไม่บังคับ</p><details className="master-group trip-master-list"><summary><span>รายการทริป</span><span className="small muted">{data.trips.items.filter(t=>showArchived||!t.archived).length} ทริป</span><ChevronDown size={17}/></summary><div className="master-list">{data.trips.items.filter(t=>showArchived||!t.archived).map(t=><div className="master-row" key={t.id}><div className="master-name"><strong>{tripLabel(t)}</strong></div><button type="button" className="icon-button" disabled={refreshing} aria-label={'แก้ไข '+tripLabel(t)} onClick={()=>setEdit({kind:'trip',value:t})}><Pencil size={17}/></button></div>)}</div>{!data.trips.items.some(t=>showArchived||!t.archived)&&<p className="small muted">ไม่มีทริปที่แสดง</p>}</details></section>
       </div>
       <div className="settings-stack">
-        <p className="settings-group-label">การเงินและข้อมูลบัญชี</p>
+        <h2 tabIndex={-1} id="budget" className="settings-group-label">การเงินและข้อมูลบัญชี</h2>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Wallet size={20}/></span><div><h2>รายได้และงบประมาณ</h2><p className="small muted">เริ่มใช้ {monthLabel(data.finance.effectiveMonth)}</p></div></div></div>
           <dl className="summary-list">{[['เงินเดือน',data.finance.salaryMinor],['รายได้ประจำอื่น',data.finance.extraMinor],['งบใช้จ่ายทั่วไป',data.finance.livingMinor],['รายจ่ายอื่นตามแผน',data.finance.otherMinor],['เป้าหมายเงินเหลือ',data.finance.targetMinor]].map(([label,amount])=><div key={label}><dt>{label}</dt><dd>{money(Number(amount))}</dd></div>)}</dl>
           <p className="small muted">งบหมวด {Object.keys(data.finance.categoryBudgets).length} หมวด · รายได้ครั้งเดียว {data.finance.additions.length} รายการ</p>
           <button className="button wide" type="button" disabled={refreshing} onClick={()=>setEdit({kind:'finance'})}>แก้ไขสมมติฐาน</button>
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Settings size={20}/></span><div><h2>การแสดงผล</h2><p className="small muted">ภาษาไทย · บาท (THB)</p></div></div><button className="icon-button" aria-label="แก้ไขการแสดงผล" onClick={()=>setEdit({kind:'preferences'})} disabled={refreshing}><Pencil size={17}/></button></div><div className="setting-line"><span><CalendarDays size={18}/>ช่วงคาดการณ์</span><strong>{data.preferences.forecastMonths} เดือน</strong></div></section>
-        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2><p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p></section><Suspense fallback={<section className="panel state-box">กำลังโหลดเครื่องมือจัดการข้อมูล…</section>}><DataPanel uid={uid} workspace={data}/></Suspense>
+        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2>{accountEmail&&<p className="workspace-email">{accountEmail}</p>}<p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p></section><Suspense fallback={<section className="panel state-box">กำลังโหลดเครื่องมือจัดการข้อมูล…</section>}><DataPanel uid={uid} workspace={data}/></Suspense>
       </div>
     </div>
     {edit?.kind==='trip'&&<TripEditor value={edit.value} data={data} save={save} onClose={close}/>}

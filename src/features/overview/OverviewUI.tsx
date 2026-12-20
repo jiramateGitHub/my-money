@@ -10,7 +10,7 @@ export function LoadState({error,loaded,total,refresh,fetching}:{error:unknown;l
  return <section className="panel state-box" role={error?'alert':'status'}>{error?<><h2>โหลดข้อมูลไม่สำเร็จ</h2><p>{dataError(error)}</p><button className="button" disabled={fetching} onClick={refresh}>ลองใหม่</button></>:<><RefreshCw className="animate-spin"/><h2>กำลังเตรียมข้อมูลการเงิน</h2><p>โหลดรายการครบ {loaded}/{total} เดือน และข้อมูลแผน</p></>}</section>
 }
 export function RefreshAction({updatedAt,fetching,refresh}:{updatedAt:number;fetching:boolean;refresh:()=>void}){
- return <div className="overview-refresh"><span className="small muted">ข้อมูล ณ {updatedAt?new Date(updatedAt).toLocaleTimeString('th-TH',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'}):'—'}</span><button type="button" className="button compact" disabled={fetching} onClick={refresh}><RefreshCw size={16} className={fetching?'animate-spin':''}/>โหลดใหม่</button></div>
+ return <div className="overview-refresh"><span className="small muted">ข้อมูล ณ {updatedAt?new Date(updatedAt).toLocaleTimeString('th-TH',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'}):'—'}</span><button type="button" className="button compact" aria-label="โหลดใหม่" title="โหลดใหม่" disabled={fetching} onClick={refresh}><RefreshCw size={16} className={fetching?'animate-spin':''}/><span>โหลดใหม่</span></button></div>
 }
 export function MetricsPanel(){
  const [rows,setRows]=useState(metricsSnapshot)

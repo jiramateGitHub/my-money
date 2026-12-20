@@ -7,4 +7,5 @@ export function parseMinor(value: string): number {
   return minor
 }
 export const minorInput = (minor: number | null) => minor === null ? '' : Math.trunc(minor / 100) + '.' + String(minor % 100).padStart(2, '0')
-export const money = (minor: number) => new Intl.NumberFormat('th-TH', {style:'currency',currency:'THB'}).format(minor / 100)
+const baht = new Intl.NumberFormat('th-TH', {style:'currency',currency:'THB'})
+export const money = (minor: number) => baht.format(minor / 100)

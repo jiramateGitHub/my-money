@@ -1,8 +1,6 @@
 import { ZodError } from 'zod'
-export function errorCode(error: unknown) {
-  return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
-}
-export const isTransientNetworkError = (error: unknown) => ['unavailable','deadline-exceeded'].includes(errorCode(error))
+import { errorCode } from './networkErrors'
+export { errorCode, isTransientNetworkError } from './networkErrors'
 export function dataError(error: unknown): string {
   if (error instanceof ZodError) return error.issues[0]?.message || 'ข้อมูลไม่ถูกต้อง'
   switch (errorCode(error)) {

@@ -1,3 +1,4 @@
+import { PeriodPresets } from '../../components/PeriodPresets'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueries, useMutation } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -29,6 +30,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     try{return localStorage.getItem(lastExpenseTripKey)}catch{return null}
   })
   const [filters,setFilters]=useState<Filters>(defaults)
+  const [showFilters,setShowFilters]=useState(false)
+  const filterCount=[filters.search,filters.tripId,filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length
   const [range,setRange]=useState(()=>monthRange(currentMonth()))
   const [rangeMode,setRangeMode]=useState<'month'|'custom'>('month')
   const [rangeError,setRangeError]=useState('')
@@ -125,13 +128,19 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const categoryOptions=workspace.categories.items.filter(c=>!categoryType||c.type===categoryType)
   const subcategoryOptions=categoryOptions.find(c=>c.id===filters.categoryId)?.children??[]
   return <>
-    <header className="page-heading ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
+    <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
     {notice&&<p className="success-text" role="status">{notice}</p>}
     <section className="panel ledger-filter-panel transaction-filters" aria-label="ตัวกรองรายการ">
       {!allDates&&<>
-      <div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={filters.start.slice(0,7)} onChange={selectMonth}/><button className="icon-button" aria-label="เดือนถัดไป" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><div className="period-presets"><button className="button compact" type="button" onClick={()=>selectMonth(current)}>เดือนนี้</button><button className="button compact" type="button" onClick={()=>selectMonth(prior)}>เดือนก่อน</button><button className={'button compact '+(rangeMode==='custom'?'primary':'')} type="button" onClick={()=>setRangeMode('custom')}>กำหนดช่วง</button></div></div>
+      <div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={filters.start.slice(0,7)} onChange={selectMonth}/><button className="icon-button" aria-label="เดือนถัดไป" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><PeriodPresets current={current} selected={filters.start.slice(0,7)} custom={rangeMode==='custom'} onMonth={selectMonth} onCustom={()=>setRangeMode('custom')}/></div>
       {rangeMode==='custom'&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={range.start} onChange={start=>setRange(old=>({...old,start}))}/><DatePicker label="ถึง" value={range.end} onChange={end=>setRange(old=>({...old,end}))}/><button type="button" className="button primary" onClick={applyRange}>ใช้ช่วงนี้</button>{rangeError&&<p role="alert" className="error-text">{rangeError}</p>}</div>}
       </>}
+      <button type="button" className="filter-toggle" aria-controls="ledger-options" aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>
+        <Search size={17}/>ค้นหาและกรองรายการ
+        {filterCount>0&&<span className="tag">{filterCount}</span>}
+        <ChevronRight size={17}/>
+      </button>
+      <div id="ledger-options" className="ledger-options">
       <div className="ledger-primary-filters"><label className="field ledger-search">ค้นหา<span className="search-input"><Search size={18}/><input type="search" value={filters.search} title="ค้นจากชื่อ หมวดหมู่ ทริป หรือหมายเหตุ" placeholder="ชื่อ หมวด ทริป" onChange={e=>patch({search:e.target.value})}/></span></label><SearchSelect label="ทริป" value={tripId} options={[{value:'',label:'ทั้งหมด'},{value:':none',label:'ไม่ระบุทริป'},...workspace.trips.items.toSorted(compareTripsByStartDate).map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={chooseTrip}/></div>
       {specificTrip&&<label className="checkline"><input type="checkbox" checked={useTripDateRange} onChange={e=>{setUseTripDateRange(e.target.checked);setShown(pageSize);setExpandedRow(null)}}/>จำกัดช่วงวันที่ของทริป</label>}
       <details className="ledger-advanced"><summary>ตัวกรองเพิ่มเติม{[filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length>0&&<span className="tag">{[filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length} ตัวกรองที่ใช้</span>}</summary><div className="form-grid">
@@ -145,6 +154,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       <div className="filter-footer">
         <button type="button" className="button ghost compact" onClick={reset}>ล้างตัวกรอง</button>
         <p className="small muted">{allDates?'ทุกวันที่ของทริป':dateLabel(filters.start)+' – '+dateLabel(filters.end)} · กรองอัตโนมัติ</p>
+      </div>
       </div>
     </section>
     {loading?<section className="panel state-box" role="status">{allDates?'กำลังโหลดรายการของทริป…':'กำลังโหลดรายการ '+selected.filter(q=>q.data!==undefined).length+'/'+months.length+' เดือน…'}</section>:problem?<section className="panel state-box" role="alert"><h2>โหลดรายการไม่สำเร็จ</h2><p>{!allDates&&errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':dataError(problem.error)}</p><button className="button" type="button" disabled={fetching} onClick={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}>ลองใหม่</button></section>:<>

@@ -1,3 +1,4 @@
+import { PeriodPresets } from '../../components/PeriodPresets'
 import { useState,useMemo } from 'react'
 import { useIsFetching } from '@tanstack/react-query'
 import { Download,ChevronLeft,ChevronRight } from 'lucide-react'
@@ -43,20 +44,23 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  const monthly=months.map(month=>({month,...cashTotals(filtered.filter(e=>e.month===month),today)}))
  function download(){const url=URL.createObjectURL(new Blob([csvText(sortEntries(filtered),workspace)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='my-money-report-'+period.start+'_'+period.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  const cat=(id:string)=>workspace.categories.items.find(c=>c.id===id)
- const groups=(values:Map<string,number>)=>[...values.entries()].sort((a,b)=>b[1]-a[1]).map(([id,amount])=>({id,amount,name:cat(id)?.name??id,icon:cat(id)?.icon??'📦',color:cat(id)?.color??'#6366f1'}))
+ const groups=(values:Map<string,number>)=>[...values.entries()].sort((a,b)=>b[1]-a[1]).map(([id,amount])=>({id,amount,name:cat(id)?.name??id,icon:cat(id)?.icon??'📦',color:cat(id)?.color??'var(--primary)'}))
+ const categories=model?groups(model.categories):[]
  const last=monthly.at(-1),prior=monthly.at(-2)
  return <>
- <header className="page-heading"><div><h1>รายงานการเงิน</h1><p>กระแสเงินสด ค่าใช้จ่าย และยอดชำระตามแผน</p></div><button className="button" disabled={!model||!filtered.length||data.fetching} onClick={download}><Download size={17}/>CSV</button></header>
- <section className="panel ledger-filter-panel report-period-panel"><div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>choose(shiftMonth(period.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={period.start.slice(0,7)} onChange={choose}/><button className="icon-button" aria-label="เดือนถัดไป" onClick={()=>choose(shiftMonth(period.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><div className="period-presets"><button className="button compact" onClick={()=>choose(current)}>เดือนนี้</button><button className="button compact" onClick={()=>choose(shiftMonth(current,-1))}>เดือนก่อน</button><button className={'button compact '+(custom?'primary':'')} onClick={()=>setCustom(true)}>กำหนดช่วง</button></div></div>
+ <header className="page-heading section-banner reports-heading"><div><h1>รายงานการเงิน</h1><p>กระแสเงินสด ค่าใช้จ่าย และยอดชำระตามแผน</p></div><button className="button" disabled={!model||!filtered.length||data.fetching} onClick={download}><Download size={17}/>CSV</button></header>
+ <section className="panel ledger-filter-panel report-period-panel"><div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>choose(shiftMonth(period.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={period.start.slice(0,7)} onChange={choose}/><button className="icon-button" aria-label="เดือนถัดไป" onClick={()=>choose(shiftMonth(period.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><PeriodPresets current={current} selected={period.start.slice(0,7)} custom={custom} onMonth={choose} onCustom={()=>setCustom(true)}/></div>
  {custom&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={draft.start} onChange={start=>setDraft(old=>({...old,start}))}/><DatePicker label="ถึง" value={draft.end} onChange={end=>setDraft(old=>({...old,end}))}/><button className="button primary" onClick={apply}>ใช้ช่วงนี้</button>{issue&&<p className="error-text" role="alert">{issue}</p>}</div>}
- <div className="filter-footer"><p className="small muted">{dateLabel(period.start)} – {dateLabel(period.end)}</p><button className="button ghost compact" onClick={()=>{const year=current.slice(0,4),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีนี้</button><button className="button ghost compact" onClick={()=>{const year=String(Number(current.slice(0,4))-1),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีก่อน</button><button className="button ghost compact" onClick={()=>{const range={start:shiftMonth(current,-1)+'-01',end:dateAt(current,31)};setPeriod(range);setDraft(range);setCustom(true)}}>เปรียบเทียบ 2 เดือน</button></div></section>
- <RefreshAction updatedAt={data.updatedAt} fetching={data.fetching||tripFetching} refresh={refresh}/>
+ <div className="filter-footer"><p className="small muted">{dateLabel(period.start)} – {dateLabel(period.end)}</p><RefreshAction updatedAt={data.updatedAt} fetching={data.fetching||tripFetching} refresh={refresh}/><button className="button ghost compact" onClick={()=>{const year=current.slice(0,4),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีนี้</button><button className="button ghost compact" onClick={()=>{const year=String(Number(current.slice(0,4))-1),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีก่อน</button><button className="button ghost compact" onClick={()=>{const range={start:shiftMonth(current,-1)+'-01',end:dateAt(current,31)};setPeriod(range);setDraft(range);setCustom(true)}}>เปรียบเทียบ 2 เดือน</button></div></section>
  {!model?<LoadState error={computed.error??data.error} loaded={data.loaded} total={months.length} refresh={data.refresh} fetching={data.fetching}/>:<>
  <CashSummary earned={model.actualEarned} out={model.cashOut} net={model.net}/>
  <section className="panel report-pending"><span>รอรับ <strong>{money(model.pendingIncome)}</strong></span><span>รอจ่าย <strong>{money(model.pendingExpense)}</strong></span><span>ซื้อผ่านบัตร <strong>{money(model.cardPurchases)}</strong></span></section>
  </>}
  {model&&<>
- <div className="overview-grid"><section className="panel"><div className="panel-head"><div><h2>ค่าใช้จ่ายตามหมวดหมู่</h2><p className="small muted">รวมส่วนที่จำแนกได้ ไม่รวมเงินต้นและยอดที่ไม่ทราบ</p></div></div><strong className="report-total">{money(model.consumption)}</strong>{groups(model.categories).map(g=><div className="category-breakdown" key={g.id}><span>{g.icon} {g.name}</span><strong>{money(g.amount)}</strong><progress style={{color:g.color}} max={model.consumption||1} value={g.amount}/></div>)}{!model.categories.size&&<p className="small muted">ยังไม่มีค่าใช้จ่ายที่จำแนกได้</p>}<p className="small muted">ซื้อบัตรนับเมื่อซื้อ ไม่คิดซ้ำเมื่อจ่ายใบแจ้งยอด</p></section>
+ <div className="overview-grid"><section className="panel"><div className="panel-head"><div><h2>ค่าใช้จ่ายตามหมวดหมู่</h2><p className="small muted">รวมส่วนที่จำแนกได้ ไม่รวมเงินต้นและยอดที่ไม่ทราบ</p></div></div><div className="spending-total">
+   {model.consumption>0&&<SpendingRing categories={categories} total={model.consumption}/>}
+   <div><p className="small muted">รวมค่าใช้จ่าย</p><strong className="report-total">{money(model.consumption)}</strong></div>
+ </div>{categories.map(g=><div className="category-breakdown" key={g.id}><span>{g.icon} {g.name}</span><strong>{money(g.amount)}</strong><progress aria-label={g.name} style={{color:g.color}} max={model.consumption||1} value={g.amount}/></div>)}{!model.categories.size&&<p className="small muted">ยังไม่มีค่าใช้จ่ายที่จำแนกได้</p>}<p className="small muted">ซื้อบัตรนับเมื่อซื้อ ไม่คิดซ้ำเมื่อจ่ายใบแจ้งยอด</p></section>
  <section className="panel"><h2>กระแสเงินสดรายเดือน</h2><p className="small muted table-scroll-hint">เลื่อนแนวนอนหากเห็นยอดไม่ครบ</p><div className="schedule-scroll report-table" tabIndex={0} role="region" aria-label="กระแสเงินสดรายเดือน"><table aria-label="กระแสเงินสดรายเดือน"><thead><tr><th scope="col">เดือน</th><th scope="col">เงินเข้า</th><th scope="col">เงินออก</th><th scope="col">สุทธิ</th></tr></thead><tbody>{monthly.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td>{money(m.cashIn)}</td><td>{money(m.cashOut)}</td><td className={m.cashIn<m.cashOut?'expense-text':'income-text'}>{money(m.cashIn-m.cashOut)}</td></tr>)}</tbody></table></div>
  {last&&prior&&<div className="report-comparison"><h3>เทียบ {monthLabel(last.month)} กับ {monthLabel(prior.month)}</h3><p className="small muted">ตามช่วงวันที่ที่เลือก (เดือนที่ไม่เต็มเดือนอาจเทียบกันไม่ได้)</p><dl className="summary-list">{[['รายรับจริง',last.actualEarned-prior.actualEarned],['เงินออกจริง',last.cashOut-prior.cashOut],['เงินสดสุทธิ',last.cashIn-last.cashOut-prior.cashIn+prior.cashOut]].map(([label,v])=><div key={label}><dt>{label}</dt><dd>{Number(v)>0?'+':''}{money(Number(v))}</dd></div>)}</dl></div>}</section></div>
  </>}
@@ -67,4 +71,15 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  </>}
  {import.meta.env.DEV&&<MetricsPanel/>}
  </>
+}
+
+function SpendingRing({categories,total}:{categories:{amount:number;color:string}[];total:number}){
+  let end=0
+  const slices:string[]=[]
+  for(const {amount,color} of categories){
+    const start=end
+    end+=amount/total*100
+    slices.push(color+' '+start+'% '+end+'%')
+  }
+  return <span aria-hidden="true" className="spending-ring" style={{background:'conic-gradient('+slices.join(',')+')'}}/>
 }

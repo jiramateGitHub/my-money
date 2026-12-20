@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth'
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Wallet, Info } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Wallet, Info } from 'lucide-react'
 import { firebase, missingConfig, isAllowedUid } from '../../lib/firebase'
 export function LoginPage({notice=''}:{notice?:string}) {
   const [email,setEmail]=useState('')
@@ -37,13 +37,12 @@ export function LoginPage({notice=''}:{notice?:string}) {
       </div>
       {!firebase&&<div className="notice" role="status"><Info size={19}/><div><strong>{missingConfig.length?'ยังไม่ได้ตั้งค่า Firebase':'การตั้งค่า Firebase ไม่ถูกต้อง'}</strong><p>ตรวจสอบการตั้งค่า Firebase และรายการบัญชีที่ได้รับอนุญาต</p>{missingConfig.length>0&&<details><summary>ค่าที่ต้องตั้ง</summary><ul>{missingConfig.map(key=><li key={key}><code>{key}</code></li>)}</ul></details>}</div></div>}
       <form className="form-stack" onSubmit={submit}>
-        <label className="field">อีเมล<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="name@example.com" disabled={!firebase||busy}/></label>
-        <label className="field">รหัสผ่าน<span className="password-field"><input type={visible?'text':'password'} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={!firebase||busy}/><button type="button" className="icon-button" aria-label={visible?'ซ่อนรหัสผ่าน':'แสดงรหัสผ่าน'} onClick={()=>setVisible(!visible)} disabled={!firebase||busy}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+        <label className="field">อีเมล<span className="login-input"><Mail size={19}/><input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="name@example.com" disabled={!firebase||busy}/></span></label>
+        <div className="field"><div className="password-label"><label htmlFor="password">รหัสผ่าน</label><button type="button" disabled={!firebase||busy} onClick={()=>void reset()}>ลืมรหัสผ่าน?</button></div><span className="login-input password-field"><LockKeyhole size={19}/><input id="password" placeholder="กรอกรหัสผ่าน" type={visible?'text':'password'} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={!firebase||busy}/><button type="button" className="icon-button" aria-label={visible?'ซ่อนรหัสผ่าน':'แสดงรหัสผ่าน'} onClick={()=>setVisible(!visible)} disabled={!firebase||busy}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></div>
         {(message||notice)&&<p className={success?'success-text':'error-text'} role={success?'status':'alert'}>{message||notice}</p>}
         <button className="button primary" disabled={!firebase||busy} aria-busy={busy} type="submit">{busy?'กำลังดำเนินการ…':'เข้าสู่ระบบ'}<ArrowRight size={18}/></button>
-        <button type="button" className="button ghost" disabled={!firebase||busy} onClick={()=>void reset()}>ลืมรหัสผ่าน</button>
-      </form><p className="security-note"><LockKeyhole size={15}/>สำหรับบัญชีที่ได้รับอนุญาตเท่านั้น · ไม่มีการสมัครสมาชิก</p>
+      </form><p className="security-note"><ShieldCheck size={17}/>สำหรับบัญชีที่ได้รับอนุญาตเท่านั้น</p>
     </section>
-    <aside className="login-art" aria-hidden="true"><div className="login-visual"><div className="mock-dashboard"><div className="mock-line"/><div className="mock-line short"/><div className="mock-chart"><svg viewBox="0 0 240 120"><path d="M0 20H240M0 50H240M0 80H240M0 110H240" stroke="#7469b3" fill="none"/><path d="M0 100L32 79L64 88L96 54L128 64L160 30L192 42L240 9V120H0Z" fill="#9b8aff44"/><path d="M0 100L32 79L64 88L96 54L128 64L160 30L192 42L240 9" stroke="#c9bdff" strokeWidth="4" fill="none" strokeLinecap="round"/></svg><div className="mock-donut"/></div><div className="mock-row"><span/><span/><span/></div></div><h2>เห็นภาพรวม<br/>วางแผนได้มั่นใจขึ้น</h2><p>รายรับ · รายจ่าย · ภาระในอนาคต</p></div></aside>
+    <aside className="login-art" aria-hidden="true"><div className="login-visual"><h2>เห็นภาพรวม<br/>วางแผนได้มั่นใจขึ้น</h2><p>รายรับ · รายจ่าย · ภาระในอนาคต</p></div></aside>
   </div></main>
 }
