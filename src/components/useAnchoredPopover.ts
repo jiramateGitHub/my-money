@@ -3,10 +3,11 @@ import { useLayoutEffect, useRef, useState } from 'react'
 const viewportGutter = 8
 const anchorGap = 6
 
-export function useAnchoredPopover(disabled: boolean, { minWidth, maxWidth = Infinity, maxHeight = Infinity }: {
+export function useAnchoredPopover(disabled: boolean, { minWidth, maxWidth = Infinity, maxHeight = Infinity, centerIfClipped = false }: {
   minWidth: number
   maxWidth?: number
   maxHeight?: number
+  centerIfClipped?: boolean
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const popup = useRef<HTMLDivElement>(null)
@@ -39,6 +40,15 @@ export function useAnchoredPopover(disabled: boolean, { minWidth, maxWidth = Inf
       const above = Math.max(0, rect.top - anchorGap - top)
       const fitsBelow = preferredHeight <= below || below >= above
       const available = fitsBelow ? below : above
+      const centered = centerIfClipped && preferredHeight > available
+      panel.toggleAttribute('data-centered', centered)
+      if (centered) {
+        const height = Math.min(preferredHeight, bottom - top)
+        panel.style.maxHeight = height + 'px'
+        panel.style.left = (left + right - width) / 2 + 'px'
+        panel.style.top = (top + bottom - height) / 2 + 'px'
+        return
+      }
       // On very short viewports, keep the controls reachable even if the panel overlaps its trigger.
       const height = Math.min(preferredHeight, bottom - top, Math.max(available, 144))
       panel.style.maxHeight = height + 'px'
@@ -78,7 +88,7 @@ export function useAnchoredPopover(disabled: boolean, { minWidth, maxWidth = Inf
       viewport?.removeEventListener('scroll', position)
       viewport?.removeEventListener('resize', position)
     }
-  }, [open, minWidth, maxWidth, maxHeight])
+  }, [open, minWidth, maxWidth, maxHeight, centerIfClipped])
 
   function close() {
     setOpen(false)
