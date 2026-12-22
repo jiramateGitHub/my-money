@@ -42,34 +42,46 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,o
   }
   function changeDate(date:string){patch({date,...(date>today?{status:'pending',treatment:'ordinary',paymentMethodId:workspace.methods.items.find(m=>m.id===draft.paymentMethodId)?.kind==='credit'?null:draft.paymentMethodId}: {})})}
   function changeStatus(status:Entry['status']){patch({status,...(status==='pending'?{treatment:'ordinary',paymentMethodId:workspace.methods.items.find(m=>m.id===draft.paymentMethodId)?.kind==='credit'?null:draft.paymentMethodId}:{})})}
-  return <Editor title={original?'แก้ไขรายการ':'เพิ่มรายการ'} description="บันทึกรับจ่ายตามจริง หรือรายการที่รอดำเนินการ" onClose={onClose} onSave={async()=>{await save({id,fields:makeFields({...draft,amountMinor:parseMinor(amount)},workspace,original),original})}}>
-    <div className="form-grid">
+  const children=category?.children.filter(c=>!c.archived||c.id===original?.subcategoryId&&category.id===original?.categoryId)??[]
+  const extras=[
+    children.find(c=>c.id===draft.subcategoryId)?.name,
+    trips.find(t=>t.id===draft.tripId)?.name,
+    draft.note.trim()?'มีหมายเหตุ':'',
+  ].filter(Boolean).join(' · ')
+  const income=draft.type==='income'
+  return <Editor title={original?'แก้ไขรายการ':'เพิ่มรายการ'} onClose={onClose} onSave={async()=>{await save({id,fields:makeFields({...draft,amountMinor:parseMinor(amount)},workspace,original),original})}}>
+    <div className="form-grid entry-form">
       <div className="entry-type full" role="group" aria-label="ประเภทรายการ">{(['income','expense'] as const).map(value=><button key={value} type="button" className={'button '+(draft.type===value?'primary':'')} aria-pressed={draft.type===value} onClick={()=>changeType(value)}>{value==='income'?'รายรับ':'รายจ่าย'}</button>)}</div>
-      <DatePicker label="วันที่รายการ" value={draft.date} onChange={changeDate}/>
-      <div className="field amount-field">
+      <div className="field amount-field full">
         <label htmlFor={amountHint}>จำนวนเงิน (บาท)</label>
-        <input id={amountHint} inputMode="decimal" required value={amount} placeholder="0.00"
+        <input id={amountHint} data-initial-focus="" inputMode="decimal" required value={amount} placeholder="0.00"
           aria-invalid={!!amountError} aria-describedby={amountError?amountHint+'-error':undefined}
           onBlur={()=>setAmountTouched(true)} onChange={e=>setAmount(e.target.value)}/>
         {amountError&&<span className="amount-error" id={amountHint+'-error'} role="alert">{amountError}</span>}
       </div>
       <label className="field full">ชื่อรายการ<input required maxLength={120} value={draft.title} onChange={e=>patch({title:e.target.value})} placeholder="เช่น ค่าอาหารกลางวัน"/></label>
       <div className="full"><SearchSelect label="หมวดหมู่" required value={draft.categoryId} options={categories.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))} onChange={categoryId=>patch({categoryId,subcategoryId:null})}/></div>
-      {!original&&<details className="full subsection repeat-section"><summary>ใช้รายการล่าสุด (ไม่บังคับ)</summary><SearchSelect label="ใช้รายการล่าสุด" value="" options={repeats.map(e=>({value:e.id,label:e.title+' · '+money(e.amountMinor)}))} onChange={id=>{const entry=repeats.find(e=>e.id===id);if(entry){const next=repeatDraft(entry,workspace);setDraft({...next,tripId:draft.tripId});setAmount(minorInput(next.amountMinor))}}} placeholder="เลือกรายการเดิม (ไม่บังคับ)" disabled={!repeats.length}/><div className="repeat-help"><span className="small muted">กรอกข้อมูลเดิมให้ ไม่บันทึกอัตโนมัติ</span><button className="button ghost compact" type="button" disabled={historyLoading} onClick={loadHistory}>ประวัติเดือนก่อน</button></div>{historyMessage&&<p className="small error-text" role="status">{historyMessage}</p>}</details>}
       {suggestion&&suggested&&(suggestion.categoryId!==draft.categoryId||suggestion.subcategoryId!==draft.subcategoryId)&&<div className="full suggestion"><div><strong>แนะนำจากประวัติ</strong><p className="small">{suggested.name}{suggestion.subcategoryId?' / '+(suggested.children.find(c=>c.id===suggestion.subcategoryId)?.name??''):''}</p></div><button type="button" className="button compact" onClick={()=>patch(suggestion)}>เลือกใช้</button></div>}
-      <div className={draft.type==='expense'?'entry-option':'full'}><SearchSelect label="หมวดหมู่ย่อย (ไม่บังคับ)" value={draft.subcategoryId??''} options={[{value:'',label:'ไม่ระบุ'},...(category?.children.filter(c=>!c.archived||c.id===original?.subcategoryId&&category.id===original?.categoryId).map(c=>({value:c.id,label:c.name+(c.archived?' (เก็บถาวร)':'')}))??[])]} onChange={value=>patch({subcategoryId:value||null})}/></div>
-      {draft.type==='expense'&&<div className="entry-option"><SearchSelect label="ทริป (ไม่บังคับ)" value={draft.tripId??''} options={[{value:'',label:'ไม่ระบุทริป'},...trips.map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={value=>patch({tripId:value||null})}/></div>}
+      <DatePicker label="วันที่รายการ" value={draft.date} onChange={changeDate}/>
       <SearchSelect label="สถานะ" searchable={false} value={draft.status} onChange={status=>changeStatus(status as Entry['status'])}
-        options={[{value:'settled',label:'เสร็จสิ้น',disabled:future},{value:'pending',label:'รอดำเนินการ'}]}/>
-      <SearchSelect label={draft.type==='income'?'ประเภทรายรับ':'ลักษณะการชำระ'} searchable={false} value={draft.treatment}
+        options={[{value:'settled',label:income?'รับแล้ว':'จ่ายแล้ว',disabled:future},{value:'pending',label:income?'รอรับ':'รอจ่าย'}]}/>
+      <SearchSelect label={draft.type==='income'?'ประเภทรายรับ':'รูปแบบการจ่าย'} searchable={false} value={draft.treatment}
         onChange={treatment=>patch(draftAfterTreatmentChange(treatment as Entry['treatment'],draft,defaultMethod))}
         options={[{value:'ordinary',label:'ทั่วไป'},draft.type==='income'
           ?{value:'loanProceeds',label:'เงินกู้ที่ได้รับ',disabled:draft.status==='pending'}
           :{value:'cardPurchase',label:'ซื้อผ่านบัตรเครดิต',disabled:draft.status==='pending'}]}/>
-      <div className="full"><SearchSelect label={draft.treatment==='cardPurchase'?'บัตรเครดิต':'วิธีชำระ (ไม่บังคับ)'} required={draft.treatment==='cardPurchase'} value={draft.paymentMethodId??''} options={[...(draft.treatment==='cardPurchase'?[]:[{value:'',label:'ไม่ระบุ'}]),...methods.map(m=>({value:m.id,label:m.name+(m.archived?' (เก็บถาวร)':''),search:m.provider}))]} onChange={value=>patch({paymentMethodId:value||null})}/></div>
+      <SearchSelect label={draft.treatment==='cardPurchase'?'บัตรเครดิต':'วิธีชำระ (ไม่บังคับ)'} required={draft.treatment==='cardPurchase'} value={draft.paymentMethodId??''} options={[...(draft.treatment==='cardPurchase'?[]:[{value:'',label:'ไม่ระบุ'}]),...methods.map(m=>({value:m.id,label:m.name+(m.archived?' (เก็บถาวร)':''),search:m.provider}))]} onChange={value=>patch({paymentMethodId:value||null})}/>
       {cycle&&<p className="full small muted">คาดว่าครบกำหนด {dateLabel(cycle.cardDue)} · ยังไม่นับเป็นเงินออกจริง</p>}
-      {future&&<p className="full small muted">วันที่ในอนาคตจะเป็นรายการรอดำเนินการ</p>}
-      <details className="full subsection" open={Boolean(original?.note)||undefined}><summary>รายละเอียดเพิ่มเติม</summary><label className="field">หมายเหตุ<textarea rows={2} maxLength={1000} value={draft.note} onChange={e=>patch({note:e.target.value})}/></label></details>
+      {future&&<p className="full small muted">วันที่ในอนาคตจะบันทึกเป็น “{income?'รอรับ':'รอจ่าย'}”</p>}
+      {!original&&<details className="full subsection repeat-section"><summary>ใช้รายการล่าสุด</summary><SearchSelect label="ใช้รายการล่าสุด" value="" options={repeats.map(e=>({value:e.id,label:e.title+' · '+money(e.amountMinor)}))} onChange={id=>{const entry=repeats.find(e=>e.id===id);if(entry){const next=repeatDraft(entry,workspace);setDraft({...next,tripId:draft.tripId});setAmount(minorInput(next.amountMinor))}}} placeholder="เลือกรายการเดิม (ไม่บังคับ)" disabled={!repeats.length}/><div className="repeat-help"><span className="small muted">กรอกข้อมูลเดิมให้ ไม่บันทึกอัตโนมัติ</span><button className="button ghost compact" type="button" disabled={historyLoading} onClick={loadHistory}>ประวัติเดือนก่อน</button></div>{historyMessage&&<p className="small error-text" role="status">{historyMessage}</p>}</details>}
+      <details className="full subsection entry-details" open={Boolean(original?.note)||undefined}>
+        <summary>รายละเอียดเพิ่มเติม{extras&&<span className="small muted">{extras}</span>}</summary>
+        <div className="form-grid">
+          {children.length>0&&<div className={draft.type==='expense'?'entry-option':'full'}><SearchSelect label="หมวดหมู่ย่อย (ไม่บังคับ)" value={draft.subcategoryId??''} options={[{value:'',label:'ไม่ระบุ'},...children.map(c=>({value:c.id,label:c.name+(c.archived?' (เก็บถาวร)':'')}))]} onChange={value=>patch({subcategoryId:value||null})}/></div>}
+          {!income&&trips.length>0&&<div className="entry-option"><SearchSelect label="ทริป (ไม่บังคับ)" value={draft.tripId??''} options={[{value:'',label:'ไม่ระบุทริป'},...trips.map(t=>({value:t.id,label:tripLabel(t),search:t.startDate??''}))]} onChange={value=>patch({tripId:value||null})}/></div>}
+          <label className="field full">หมายเหตุ<textarea rows={2} maxLength={1000} value={draft.note} onChange={e=>patch({note:e.target.value})}/></label>
+        </div>
+      </details>
     </div>
   </Editor>
 }

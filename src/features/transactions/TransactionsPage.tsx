@@ -1,5 +1,5 @@
 import { PeriodPresets } from '../../components/PeriodPresets'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useQuery, useQueries, useMutation } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Wallet } from 'lucide-react'
@@ -127,6 +127,14 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const categoryType=specificTrip?'expense':filters.type
   const categoryOptions=workspace.categories.items.filter(c=>!categoryType||c.type===categoryType)
   const subcategoryOptions=categoryOptions.find(c=>c.id===filters.categoryId)?.children??[]
+  const activeFilters=[
+    filters.search&&'“'+filters.search+'”',
+    tripId===':none'?'ไม่ระบุทริป':workspace.trips.items.find(t=>t.id===tripId)?.name,
+    filters.type&&(filters.type==='income'?'รายรับ':'รายจ่าย'),
+    filters.status&&(filters.status==='pending'?'รอรับ / รอจ่าย':'รับแล้ว / จ่ายแล้ว'),
+    categoryOptions.find(c=>c.id===filters.categoryId)?.name,
+    subcategoryOptions.find(c=>c.id===filters.subcategoryId)?.name,
+  ].filter(Boolean)
   return <>
     <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
     {notice&&<p className="success-text" role="status">{notice}</p>}
@@ -147,7 +155,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
         <SearchSelect label="ประเภท" searchable={false} value={filters.type} onChange={chooseType}
           options={[{value:'',label:'ทั้งหมด'},{value:'income',label:'รายรับ'},{value:'expense',label:'รายจ่าย'}]}/>
         <SearchSelect label="สถานะ" searchable={false} value={filters.status} onChange={status=>patch({status})}
-          options={[{value:'',label:'ทั้งหมด'},{value:'settled',label:'เสร็จสิ้น'},{value:'pending',label:'รอดำเนินการ'}]}/>
+          options={[{value:'',label:'ทั้งหมด'},{value:'settled',label:'รับแล้ว / จ่ายแล้ว'},{value:'pending',label:'รอรับ / รอจ่าย'}]}/>
         <SearchSelect label="หมวดหมู่" value={filters.categoryId} options={[{value:'',label:'ทั้งหมด'},...categoryOptions.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))]} onChange={categoryId=>patch({categoryId,subcategoryId:''})}/>
         <SearchSelect label="หมวดหมู่ย่อย" value={filters.subcategoryId} options={[{value:'',label:'ทั้งหมด'},...subcategoryOptions.map(c=>({value:c.id,label:c.name}))]} onChange={subcategoryId=>patch({subcategoryId})} disabled={!filters.categoryId}/>
       </div></details>
@@ -156,6 +164,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
         <p className="small muted">{allDates?'ทุกวันที่ของทริป':dateLabel(filters.start)+' – '+dateLabel(filters.end)} · กรองอัตโนมัติ</p>
       </div>
       </div>
+      {activeFilters.length>0&&<p className="filter-summary small">กำลังกรอง · {activeFilters.join(' · ')}</p>}
     </section>
     {loading?<section className="panel state-box" role="status">{allDates?'กำลังโหลดรายการของทริป…':'กำลังโหลดรายการ '+selected.filter(q=>q.data!==undefined).length+'/'+months.length+' เดือน…'}</section>:problem?<section className="panel state-box" role="alert"><h2>โหลดรายการไม่สำเร็จ</h2><p>{!allDates&&errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':dataError(problem.error)}</p><button className="button" type="button" disabled={fetching} onClick={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}>ลองใหม่</button></section>:<>
       <div className="ledger-summary transaction-summary">
@@ -164,25 +173,28 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
         <section className="panel cash-card remaining"><div className="cash-label"><Wallet size={19}/>เงินสดสุทธิ</div><strong>{money(totals.cashIn-totals.cashOut)}</strong><p className="small muted">รวมเงินกู้ที่ได้รับ หากมี</p></section>
       </div>
       <section className="panel ledger-panel"><div className="panel-head"><div><h2>รายการบันทึก</h2><p className="small muted" role="status">{visible.length} รายการ · ซื้อผ่านบัตร {money(totals.cardPurchases)}</p><p className="small muted">รอรับ {money(totals.pendingIncome)} · รอจ่าย {money(totals.pendingExpense)}</p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
-      {!visible.length?<div className="state-box"><Wallet size={28}/><h3>ไม่พบรายการ</h3><p>เพิ่มรายการใหม่หรือปรับตัวกรอง</p></div>:<div className="ledger-list">
-        <div className="ledger-row ledger-header" aria-hidden="true"><span>วันที่</span><span>รายการ / หมวดหมู่</span><span>จำนวนเงิน</span><span>สถานะ</span><span className="ledger-action-heading">จัดการ</span></div>
-        {visible.slice(0,shown).map(entry=>{
+      {!visible.length?<div className="state-box"><Wallet size={28}/><h3>ไม่พบรายการ</h3><p>{filterCount?'ลองเปลี่ยนหรือล้างตัวกรอง':'เพิ่มรายการใหม่หรือเลือกช่วงเวลาอื่น'}</p></div>:<div className="ledger-list">
+        <div className="ledger-row ledger-header" aria-hidden="true"><span>รายการ / หมวดหมู่</span><span>จำนวนเงิน</span><span>สถานะ</span><span className="ledger-action-heading">จัดการ</span></div>
+        {visible.slice(0,shown).map((entry,index)=>{
           const category=workspace.categories.items.find(c=>c.id===entry.categoryId),method=workspace.methods.items.find(m=>m.id===entry.paymentMethodId)
           const child=category?.children.find(c=>c.id===entry.subcategoryId)
           const trip=workspace.trips.items.find(t=>t.id===entry.tripId)
           const isLinked=linked(entry),expanded=expandedRow===entry.id,actionsId='ledger-actions-'+entry.id
-          return <article className={'ledger-row compact-ledger-row'+(expanded?' expanded':'')} key={entry.id}>
-            <div className="ledger-date small muted">{dateLabel(entry.date)}</div>
+          const pending=entry.status==='pending'
+          const status=entry.type==='income'?(pending?'รอรับ':'รับแล้ว'):(pending?'รอจ่าย':'จ่ายแล้ว')
+          return <Fragment key={entry.id}>
+          {visible[index-1]?.date!==entry.date&&<h3 className="ledger-day"><time dateTime={entry.date}>{dateLabel(entry.date)}</time></h3>}
+          <article className={'ledger-row compact-ledger-row'+(expanded?' expanded':'')} aria-label={dateLabel(entry.date)}>
             <div className="ledger-name">
               <span className="category-icon" aria-hidden="true" style={{background:(category?.color??'#6366f1')+'1a'}}>{category?.icon??'📦'}</span>
               <div className="ledger-copy">
                 <strong className="ledger-title">{entry.title}</strong>
-                <p className="ledger-meta"><span className="ledger-mobile-date">{dateLabel(entry.date)} · </span>{category?.name??entry.categoryId}{child?' / '+child.name:''}</p>
-                {(entry.tripId||method||entry.treatment!=='ordinary'||isLinked)&&<p className="ledger-meta ledger-extra">{[entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',method?.name,entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='loanProceeds'?'เงินกู้ที่ได้รับ':'',isLinked?'เชื่อมแผนแล้ว':''].filter(Boolean).join(' · ')}</p>}
+                <p className="ledger-meta">{category?.name??entry.categoryId}{child?' / '+child.name:''}{method&&<span className="ledger-method">{method.name}</span>}</p>
+                {(entry.tripId||entry.treatment!=='ordinary'||isLinked)&&<p className="ledger-meta ledger-extra">{[entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='loanProceeds'?'เงินกู้ที่ได้รับ':'',isLinked?'เชื่อมแผนแล้ว':''].filter(Boolean).join(' · ')}</p>}
               </div>
             </div>
             <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>
-            <span className={'tag ledger-status '+(entry.status==='pending'?'pending-tag':'settled-tag')}>{entry.status==='pending'?'รอดำเนินการ':'เสร็จสิ้น'}</span>
+            <span className={'tag ledger-status '+(pending?'pending-tag':'settled-tag')}>{status}</span>
             <button className="icon-button ledger-manage" type="button" aria-label={'จัดการ '+entry.title} title="จัดการรายการ" aria-expanded={expanded} aria-controls={expanded?actionsId:undefined} onClick={()=>setExpandedRow(expanded?null:entry.id)}><MoreHorizontal size={20}/></button>
             {expanded&&<div className="ledger-action-panel" id={actionsId}>
               {isLinked?<Link className="button compact" to={"/planning?occurrence="+encodeURIComponent(entry.occurrenceId??entry.statementId??"")}>จัดการยอดชำระที่เชื่อมแผน</Link>:<>
@@ -191,13 +203,13 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
                 {entry.treatment==='ordinary'&&<Link className="button compact" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}
               </>}
             </div>}
-          </article>
+          </article></Fragment>
         })}
         {shown<visible.length&&<button className="button wide" type="button" onClick={()=>setShown(old=>old+pageSize)}>แสดงเพิ่ม ({visible.length-shown} รายการ)</button>}
       </div>}
       </section>
     </>}
     {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} lastExpenseTripId={lastExpenseTripId} onClose={closeEditor} save={save} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
-    {deleting&&<Editor title="ลบรายการ" description="รายการจะถูกเก็บประวัติแบบ soft delete และไม่นับในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?</p></Editor>}
+    {deleting&&<Editor title="ลบรายการ" description="เมื่อลบแล้ว รายการนี้จะไม่รวมในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?</p></Editor>}
   </>
 }

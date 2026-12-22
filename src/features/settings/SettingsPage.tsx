@@ -87,7 +87,7 @@ function FinanceEditor({data,save,onClose}:{data:Workspace;save:Save;onClose:()=
     await save({key:'finance',value})
   }
   const moneyField=(key:keyof typeof amounts,label:string,optional=false)=><label className="field">{label}<input inputMode="decimal" required={!optional} value={amounts[key]} onChange={e=>setAmounts(old=>({...old,[key]:e.target.value}))} placeholder="0.00"/></label>
-  return <Editor title="รายได้และงบประมาณ" description="กำหนดสมมติฐานสำหรับคาดการณ์ ไม่ใช่รายการเงินจริง" onClose={onClose} onSave={saveFinance}>
+  return <Editor title="รายได้และงบประมาณ" description="กำหนดรายได้และงบที่ใช้คาดการณ์ ยอดนี้แยกจากรายการจริง" onClose={onClose} onSave={saveFinance}>
     <div className="form-grid">
       <div className="full"><DatePicker label="เดือนที่เริ่มใช้" mode="month" min={base.effectiveMonth>currentMonth()?base.effectiveMonth:currentMonth()} value={draft.effectiveMonth} onChange={effectiveMonth=>patch({effectiveMonth})}/></div>
       {moneyField('salary','เงินเดือน (บาท)')}<label className="field">วันที่รับเงินเดือน<input required type="number" min={1} max={31} value={draft.salaryDay} onChange={e=>patch({salaryDay:Number(e.target.value)})}/></label>
@@ -146,7 +146,7 @@ export function SettingsPage({uid,accountEmail,data,refreshedAt,refresh,refreshi
   const activeMethods=data.methods.items.filter(m=>!m.archived)
   const close=()=>setEdit(null)
   return <>
-    <header className="page-heading section-banner settings-heading"><div><h1>ตั้งค่า</h1><p>จัดการข้อมูลพื้นฐานและสมมติฐานการเงิน</p></div><button type="button" className="button" disabled={refreshing||mutation.isPending||!!edit} onClick={refresh}><RefreshCw size={17} className={refreshing?'animate-spin':''}/>โหลดใหม่</button></header>
+    <header className="page-heading section-banner settings-heading"><div><h1>ตั้งค่า</h1><p>จัดการข้อมูลพื้นฐานและประมาณการการเงิน</p></div><button type="button" className="button" disabled={refreshing||mutation.isPending||!!edit} onClick={refresh}><RefreshCw size={17} className={refreshing?'animate-spin':''}/>โหลดใหม่</button></header>
     <div className="settings-tools"><label className="checkline"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>แสดงข้อมูลที่เก็บถาวร</label><Link className="button" to="/reports">เปิดรายงาน</Link></div>
     {notice&&<p role="status" className="success-text status-message">{notice}</p>}
     <nav className="settings-jumps" aria-label="ไปยังส่วนตั้งค่า">
@@ -177,7 +177,7 @@ export function SettingsPage({uid,accountEmail,data,refreshedAt,refresh,refreshi
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Wallet size={20}/></span><div><h2>รายได้และงบประมาณ</h2><p className="small muted">เริ่มใช้ {monthLabel(data.finance.effectiveMonth)}</p></div></div></div>
           <dl className="summary-list">{[['เงินเดือน',data.finance.salaryMinor],['รายได้ประจำอื่น',data.finance.extraMinor],['งบใช้จ่ายทั่วไป',data.finance.livingMinor],['รายจ่ายอื่นตามแผน',data.finance.otherMinor],['เป้าหมายเงินเหลือ',data.finance.targetMinor]].map(([label,amount])=><div key={label}><dt>{label}</dt><dd>{money(Number(amount))}</dd></div>)}</dl>
           <p className="small muted">งบหมวด {Object.keys(data.finance.categoryBudgets).length} หมวด · รายได้ครั้งเดียว {data.finance.additions.length} รายการ</p>
-          <button className="button wide" type="button" disabled={refreshing} onClick={()=>setEdit({kind:'finance'})}>แก้ไขสมมติฐาน</button>
+          <button className="button wide" type="button" disabled={refreshing} onClick={()=>setEdit({kind:'finance'})}>แก้ไขประมาณการ</button>
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Settings size={20}/></span><div><h2>การแสดงผล</h2><p className="small muted">ภาษาไทย · บาท (THB)</p></div></div><button className="icon-button" aria-label="แก้ไขการแสดงผล" onClick={()=>setEdit({kind:'preferences'})} disabled={refreshing}><Pencil size={17}/></button></div><div className="setting-line"><span><CalendarDays size={18}/>ช่วงคาดการณ์</span><strong>{data.preferences.forecastMonths} เดือน</strong></div></section>
         <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2>{accountEmail&&<p className="workspace-email">{accountEmail}</p>}<p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p></section><Suspense fallback={<section className="panel state-box">กำลังโหลดเครื่องมือจัดการข้อมูล…</section>}><DataPanel uid={uid} workspace={data}/></Suspense>
