@@ -33,7 +33,7 @@ vi.mock('firebase/firestore',async importOriginal=>{
  }}
 })
 const ws=seedWorkspace('2026-12'),uid='test-owner',root='users/'+uid
-function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup',schemaVersion:1,exportedAt:'2026-12-10T00:00:00.000Z',workspace:ws,planning:{...emptyPlanning(),financeHistory:[]},transactions}}
+function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup',schemaVersion:1,exportedAt:'2026-12-10T00:00:00.000Z',workspace:ws,planning:{...emptyPlanning(),financeHistory:[],paylaterBills:[]},transactions,scenarios:[]}}
 const path=(p:string)=>root+(p?'/'+p:'')
 function entry(i:number):Entry{return {...auditNew(),...makeFields({type:'expense',title:'QA_TEST '+i,date:'2026-12-01',amountMinor:100+i,categoryId:'food',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',note:''},ws,undefined,'2026-12-10'),id:'qa-'+String(i).padStart(4,'0'),deletedAt:null}}
 beforeEach(()=>{store.docs.clear();store.writes=0;store.attempt=0;store.fail=0;store.maxBatch=0;for(const r of backupRows(backup()))store.docs.set(path(r.path),r.value)})

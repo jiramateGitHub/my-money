@@ -1062,3 +1062,19 @@ strong { font-weight:650; }
   .editor-footer:has(.monthly-total) { gap:6px;padding-top:6px; }
 }
 @media(max-height:540px) { .monthly-total { padding-block:2px; } }
+
+/* Unified entry, Pay Later, dashboard */
+.dashboard-quick { margin:0 0 var(--page-gap); }
+.paylater-editor,.origin-form,.preview-box { display:grid;gap:10px;min-width:0; }
+.paylater-head,.paylater-row { display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.2fr);gap:8px;align-items:end; }
+.paylater-row { padding:10px 0;border-top:1px solid var(--line); }
+.paylater-row.edited,.paylater-row.new { background:var(--surface-tint); }
+.paylater-row.paid { opacity:.92; }
+.paylater-row .full { grid-column:1 / -1; }
+.preview-box { padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface-tint); }
+.editor:has(.paylater-editor),.editor:has(.origin-form) { --editor-width:780px; }
+@media(max-width:700px) {
+  .paylater-head { display:none; }
+  .paylater-row { grid-template-columns:minmax(0,1fr); }
+  .dashboard-quick .button,.heading-actions .button { flex:1 1 auto; }
+}

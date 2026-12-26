@@ -6,6 +6,15 @@ export function parseMinor(value: string): number {
   if (!Number.isSafeInteger(minor)) throw new Error('จำนวนเงินเกินขอบเขตที่รองรับ')
   return minor
 }
+export function parseMinorLoose(value: string): number {
+  const clean = value.trim().replace(/บาท/gi, '').replace(/,/g, '').replace(/\s+/g, '')
+  return parseMinor(clean)
+}
+export function parseMinorOrZero(value: string): number {
+  const clean = value.trim()
+  if (!clean) throw new Error('ระบุจำนวนเงิน')
+  return parseMinorLoose(clean)
+}
 export const minorInput = (minor: number | null) => minor === null ? '' : Math.trunc(minor / 100) + '.' + String(minor % 100).padStart(2, '0')
 const baht = new Intl.NumberFormat('th-TH', {style:'currency',currency:'THB'})
 export const money = (minor: number) => baht.format(minor / 100)

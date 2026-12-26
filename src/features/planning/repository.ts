@@ -6,8 +6,8 @@ import { ownerDb } from '../../lib/firestore'
 import { bangkokToday } from '../../lib/dates'
 import { transactionSchema, transactionFields, sumMinor } from '../transactions/domain'
 import type { Entry, EntryFields } from '../transactions/domain'
-import { adjustmentSchema, auditNew, buildOccurrences, matchingEntries, planSchema, statementSchema, statementTotal } from './domain'
-import type { Adjustment, Occurrence, Plan, PlanningData, Statement } from './domain'
+import { planLocked, adjustmentSchema, auditNew, buildOccurrences, matchingEntries, paylaterBillId, paylaterBillSchema, paylaterBillsOf, planSchema, statementSchema, statementTotal } from './domain'
+import type { Adjustment, Occurrence, PayLaterBill, Plan, PlanningData, Statement } from './domain'
 import { financeSchema } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
 
@@ -29,25 +29,29 @@ async function readAll(uid:string,path:string,constraints:QueryConstraint[]=[],s
 export async function loadPlanning(uid:string,signal?:AbortSignal):Promise<PlanningData>{
   // Read guards before dependent statements/entries. A subsequent mutation
   // changes the guard, so the transaction cannot commit a stale aggregate.
-  const [plans,adjustments,history]=await Promise.all([
-    readAll(uid,'plans',[],signal),readAll(uid,'adjustments',[],signal),readAll(uid,'monthlyConfigs',[],signal),
+  const [plans,adjustments,history,paylaterBills]=await Promise.all([
+    readAll(uid,'plans',[],signal),readAll(uid,'adjustments',[],signal),readAll(uid,'monthlyConfigs',[],signal),readAll(uid,'paylaterBills',[],signal),
   ])
   const statements=await readAll(uid,'statements',[],signal)
   const entries=await readAll(uid,'transactions',[where('planningRelevant','==',true)],signal)
-  return {financeHistory:history.map(s=>financeSchema.parse(s.data())),plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),entries:entries.map(s=>transactionSchema.parse({...s.data(),id:s.id}))}
+  return {financeHistory:history.map(s=>financeSchema.parse(s.data())),plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),entries:entries.map(s=>transactionSchema.parse({...s.data(),id:s.id})),paylaterBills:paylaterBills.map(s=>paylaterBillSchema.parse({...s.data(),id:s.id}))}
 }
 type PaymentCommand={kind:'payment';eventId:string;id:string;amount:number;date:string;methodId:string|null;existing?:Entry;edit?:Entry;remove?:boolean;finalize?:boolean}
 type AdjustmentCommand={kind:'adjust';eventId:string;due:string|null;amount:number|null;cancelled?:boolean}
+export type PayLaterRow={billingMonth:string;amountMinor:number;dueDate:string;note?:string;unlockPaid?:boolean}
+export type OriginCommand={kind:'origin';purchase:EntryFields;purchaseId:string;plan:Plan;downPayment?:{id:string;amount:number;date:string;methodId:string|null};feePayment?:{id:string;amount:number;date:string;methodId:string|null}}
 type Command=
   | {kind:'plan';plan:Plan}
   | {kind:'statement';statement:Statement;remove?:boolean;create?:boolean}
+  | {kind:'paylater';methodId:string;rows:PayLaterRow[]}
+  | OriginCommand
   | AdjustmentCommand
   | PaymentCommand
   | {kind:'payOverdue';payments:Pick<PaymentCommand,'eventId'|'id'|'amount'>[];date:string;methodId:string|null}
 export type PlanningCommand=Command
 type ChangedEntry={entry:Entry;oldMonth?:string}
 export type PlanningResult={data:PlanningData;entries:ChangedEntry[]}
-type RecordValue=Plan|Statement|Adjustment|Entry
+type RecordValue=Plan|Statement|Adjustment|Entry|PayLaterBill
 type Write={path:string;previous:RecordValue|undefined;next?:RecordValue}
 const replace=<T>(rows:T[],item:T,id:(v:T)=>string)=>[...rows.filter(v=>id(v)!==id(item)),item]
 const conflict=()=>Error('ข้อมูลเปลี่ยนจากอีกหน้าต่าง กรุณาโหลดข้อมูลใหม่แล้วลองอีกครั้ง')
@@ -60,6 +64,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
   const events=buildOccurrences(data,ws,today)
   const findPlan=(id:string)=>data.plans.find(p=>p.id===id)
   const findStatement=(id:string)=>data.statements.find(s=>s.id===id)
+  const findPayLater=(id:string)=>paylaterBillsOf(data).find(b=>b.id===id)
   const findAdjustment=(id:string)=>data.adjustments.find(a=>a.occurrenceId===id)
   const now=Timestamp.now()
   function write(path:string,previous:RecordValue|undefined,value?:RecordValue){
@@ -71,6 +76,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
   }
   function plan(p:Plan){const v=write('plans/'+p.id,findPlan(p.id),p) as Plan;next={...next,plans:replace(next.plans,v,p=>p.id)}}
   function statement(s:Statement){const v=write('statements/'+s.id,findStatement(s.id),s) as Statement;next={...next,statements:replace(next.statements,v,s=>s.id)}}
+  function paylater(b:PayLaterBill){const v=write('paylaterBills/'+b.id,findPayLater(b.id),b) as PayLaterBill;next={...next,paylaterBills:replace(paylaterBillsOf(next),v,x=>x.id)}}
   function adjustment(a:Adjustment){const v=write('adjustments/'+a.occurrenceId,findAdjustment(a.occurrenceId),a) as Adjustment;next={...next,adjustments:replace(next.adjustments,v,a=>a.occurrenceId)}}
   function ensureAdjustment(e:Occurrence,patch:Partial<Adjustment>={}){
     const old=next.adjustments.find(a=>a.occurrenceId===e.id)
@@ -83,6 +89,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
   function touch(e:Occurrence){
     if(e.ownerId){const p=next.plans.find(p=>p.id===e.ownerId);if(!p)throw conflict();plan(p)}
     else if(e.statement){const s=next.statements.find(s=>s.id===e.id);if(!s)throw conflict();statement(s);cycleGuard(s)}
+    else if(e.paylater){const b=paylaterBillsOf(next).find(v=>v.id===e.id);if(!b)throw conflict();paylater(b)}
     else if(!e.pendingEntry)ensureAdjustment(e, next.adjustments.some(a=>a.occurrenceId===e.id)?{}:{amountMinor:e.amount,virtual:{name:e.name,type:e.type,categoryId:e.categoryId}})
   }
   function updateEntry(e:Entry,old?:Entry){
@@ -112,7 +119,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     if(p.status!=='active'&&!p.inactiveFrom)throw Error('ระบุวันที่หยุดแผน')
     if(p.kind==='installment'&&p.terms.rows.slice(0,p.terms.priorPaidCount).some(r=>r.dueDate>today))throw Error('งวดที่จ่ายแล้วต้องไม่อยู่ในอนาคต')
     if(old){
-      const locked=[...events.values()].some(e=>e.ownerId===p.id&&(e.date<today||e.historical||e.payments.length||e.coveredBy||findAdjustment(e.id)))
+      const locked=planLocked(old,events,data,today)
       if(locked&&(p.kind!==old.kind||JSON.stringify(p.terms)!==JSON.stringify(old.terms)||p.categoryId!==old.categoryId||p.subcategoryId!==old.subcategoryId||p.methodId!==old.methodId))throw Error('แผนมีประวัติแล้ว ให้ปรับรอบจ่ายหรือสร้างแผนใหม่แทน')
     }
     plan(p)
@@ -146,6 +153,49 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     cycleGuard(s)
     if(command.remove){write('statements/'+s.id,old);next={...next,statements:next.statements.filter(v=>v.id!==s.id)}}
     else statement(s)
+  }else if(command.kind==='paylater'){
+    const method=ws.methods.items.find(m=>m.id===command.methodId&&m.kind==='paylater')
+    if(!method||method.archived)throw Error('เลือกผู้ให้บริการ Pay Later ที่ใช้งานได้')
+    if(!command.rows.length)throw Error('ไม่มียอดที่ต้องบันทึก')
+    const months=command.rows.map(r=>r.billingMonth)
+    if(new Set(months).size!==months.length)throw Error('เดือนซ้ำในรายการที่บันทึก')
+    for(const row of command.rows){
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(row.billingMonth)||!Number.isSafeInteger(row.amountMinor)||row.amountMinor<0)throw Error('ยอดหรือเดือนไม่ถูกต้อง')
+      const id=paylaterBillId(command.methodId,row.billingMonth)
+      const old=findPayLater(id)
+      const event=events.get(id)
+      const paid=event?.paid??0
+      if(row.amountMinor<paid)throw Error(row.billingMonth+' มียอดชำระแล้ว '+paid+' จึงตั้งยอดบิลต่ำกว่านี้ไม่ได้')
+      if(old&&old.amountMinor===row.amountMinor&&old.dueDate===row.dueDate&&old.note===(row.note??old.note))continue
+      if(event&&event.remaining===0&&paid>0&&old&&row.amountMinor!==old.amountMinor&&!row.unlockPaid)throw Error(row.billingMonth+' ชำระครบแล้ว หากต้องการแก้ยอดให้ยืนยันก่อน')
+      paylater(paylaterBillSchema.parse({...(old??auditNew()),id,methodId:command.methodId,billingMonth:row.billingMonth,dueDate:row.dueDate,amountMinor:row.amountMinor,note:row.note??old?.note??'',revision:old?.revision??1}))
+    }
+  }else if(command.kind==='origin'){
+    const purchase=transactionFields.parse(command.purchase)
+    const planValue=planSchema.parse(command.plan)
+    if(planValue.kind!=='installment')throw Error('รายการต้นทางต้องสร้างแผนผ่อน')
+    const existingPlan=findPlan(planValue.id),existingPurchase=data.entries.find(e=>e.id===command.purchaseId)
+    if(existingPlan||existingPurchase){
+      if(existingPlan&&existingPurchase&&existingPurchase.originPlanId===planValue.id&&existingPlan.kind==='installment'&&existingPlan.terms.originTransactionId===command.purchaseId)return {data,entries:[],writes:[]}
+      throw Error('รายการนี้มีอยู่แล้ว กรุณาโหลดใหม่')
+    }
+    if(purchase.originPlanId!==planValue.id||planValue.terms.originTransactionId!==command.purchaseId)throw Error('การเชื่อมรายการกับแผนผ่อนไม่ถูกต้อง')
+    if(purchase.treatment!=='installmentPurchase'&&purchase.treatment!=='loanProceeds')throw Error('รายการต้นทางไม่ถูกต้อง')
+    const cat=ws.categories.items.find(c=>c.id===planValue.categoryId&&c.type==='expense')
+    if(!cat||cat.archived)throw Error('เลือกหมวดรายจ่ายที่ใช้งานได้')
+    if(planValue.methodId&&!ws.methods.items.some(m=>m.id===planValue.methodId&&!m.archived))throw Error('เลือกวิธีชำระที่ใช้งานได้')
+    plan(planValue)
+    updateEntry({...auditNew(),...purchase,id:command.purchaseId,deletedAt:null})
+    const created=buildOccurrences(next,ws,today)
+    if(command.downPayment){
+      const down=created.get(planValue.id+':down')
+      if(!down||!planValue.terms.downMinor||command.downPayment.amount!==planValue.terms.downMinor)throw Error('ยอดเงินดาวน์ไม่ตรงกับแผน')
+      applyPayment({kind:'payment',eventId:down.id,id:command.downPayment.id,amount:command.downPayment.amount,date:command.downPayment.date,methodId:command.downPayment.methodId},down)
+    }
+    if(command.feePayment){
+      if(command.feePayment.amount<=0)throw Error('ค่าธรรมเนียมไม่ถูกต้อง')
+      updateEntry({...auditNew(),id:command.feePayment.id,deletedAt:null,...transactionFields.parse({date:command.feePayment.date,month:command.feePayment.date.slice(0,7),title:'ค่าธรรมเนียม · '+planValue.name,type:'expense',amountMinor:command.feePayment.amount,status:'settled',categoryId:planValue.categoryId,subcategoryId:planValue.subcategoryId,paymentMethodId:command.feePayment.methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:null,planId:null,statementId:null,originPlanId:planValue.id,planningRelevant:true,note:'',tripId:null,importKey:null})})
+    }
   }else if(command.kind==='payOverdue'){
     const {payments,date,methodId}=command
     if(!payments.length||new Set(payments.map(p=>p.eventId)).size!==payments.length||new Set(payments.map(p=>p.id)).size!==payments.length)throw conflict()
@@ -181,7 +231,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
         updateEntry({...pending,amountMinor:pending.amountMinor-amount},pending)
       }
       const useOld=!(pending&&amount<pending.amountMinor)?source:undefined
-      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending||!!pending.replacesIncome,...(pending?.replacesIncome?{replacesIncome:pending.replacesIncome}:{}),note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
+      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,originPlanId:null,planningRelevant:!pending||!!pending.replacesIncome,...(pending?.replacesIncome?{replacesIncome:pending.replacesIncome}:{}),note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
       updateEntry({...auditNew(),...fields,id:useOld?.id??command.id,deletedAt:null},useOld)
     }
   }
@@ -189,11 +239,19 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
   buildOccurrences(next,ws,today)
   return {data:next,entries:changed,writes:[...writes.values()]}
 }
-export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,command:Command):Promise<PlanningResult>{
+export type ScenarioConversion={id:string;revision:number;convertedId:string}
+export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,command:Command,conversion?:ScenarioConversion):Promise<PlanningResult>{
   if(typeof navigator!=='undefined'&&navigator.onLine===false)throw Error('กรุณาเชื่อมต่ออินเทอร์เน็ต')
   const result=preparePlanning(data,ws,command)
   const db=ownerDb(uid),root='users/'+uid
   await runTransaction(db,async tx=>{
+    const scenarioRef=conversion?doc(db,root+'/scenarios/'+conversion.id):null
+    const scenarioSnap=scenarioRef?await tx.get(scenarioRef):null
+    if(conversion&&scenarioSnap){
+      if(!scenarioSnap.exists())throw Error('ไม่พบสถานการณ์ที่ต้องการสร้างรายการจริง')
+      if(scenarioSnap.data()?.convertedId)throw Error('สถานการณ์นี้ถูกสร้างเป็นรายการจริงแล้ว')
+      if(scenarioSnap.data()?.revision!==conversion.revision)throw Error('สถานการณ์ถูกเปลี่ยนจากอีกหน้าต่าง กรุณาโหลดใหม่')
+    }
     const snapshots=await Promise.all(result.writes.map(w=>tx.get(doc(db,root+'/'+w.path))))
     for(const write of result.writes){
       const match=/^adjustments\/(salary|extra):(\d{4}-\d{2})$/.exec(write.path)
@@ -217,6 +275,9 @@ export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,c
       if(w.path.startsWith('transactions/')&&w.next&&'deletedAt' in w.next&&w.next.deletedAt)value.deletedAt=serverTimestamp()
       if(w.previous){delete value.createdAt;tx.update(ref,value)}
       else tx.set(ref,value)
+    }
+    if(conversion&&scenarioRef&&scenarioSnap?.exists()){
+      tx.update(scenarioRef,{convertedId:conversion.convertedId,revision:Number(scenarioSnap.data()?.revision??0)+1,updatedAt:serverTimestamp()})
     }
   })
   measure('planning save',0,0,result.writes.filter(w=>w.next).length,result.writes.filter(w=>!w.next).length)

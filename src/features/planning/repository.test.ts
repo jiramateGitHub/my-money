@@ -21,6 +21,20 @@ const plan:Plan={...auditNew(),id:'bill',kind:'once',name:'QA',categoryId:'home'
 const data:PlanningData={...emptyPlanning(),plans:[plan]}
 beforeEach(()=>{db.docs.clear();db.writes=0;db.docs.set(root+'/configs/finance',ws.finance);db.docs.set(root+'/masters/categories',ws.categories);db.docs.set(root+'/masters/paymentMethods',ws.methods);db.docs.set(root+'/plans/bill',plan)})
 describe('planning commit revision guards (mock SDK)',()=>{
+ it('converts a saved plan once and never writes on a stale scenario revision',async()=>{
+  const path=root+'/scenarios/sample'
+  db.docs.set(path,{revision:2,convertedId:null,kind:'once'})
+  const command={kind:'plan' as const,plan:{...plan,id:'plan-sample'}}
+  const conversion={id:'sample',revision:2,convertedId:command.plan.id}
+  await expect(commitPlanning('test-owner',emptyPlanning(),ws,command,{...conversion,revision:1})).rejects.toThrow()
+  expect(db.writes).toBe(0)
+  await commitPlanning('test-owner',emptyPlanning(),ws,command,conversion)
+  expect(db.docs.get(path)).toMatchObject({revision:3,convertedId:'plan-sample'})
+  expect(db.docs.has(root+'/plans/plan-sample')).toBe(true)
+  const count=db.writes
+  await expect(commitPlanning('test-owner',emptyPlanning(),ws,command,conversion)).rejects.toThrow()
+  expect(db.writes).toBe(count)
+ })
  it('writes actual and plan revision in one transaction',async()=>{
   const r=await commitPlanning('test-owner',data,ws,{kind:'payment',eventId:'bill',id:'payment',date:'2026-12-09',amount:400,methodId:'cash'})
   expect(db.writes).toBe(2);expect(db.docs.get(root+'/plans/bill')?.revision).toBe(2);expect(r.entries[0].entry.occurrenceId).toBe('bill')

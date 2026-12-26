@@ -22,7 +22,9 @@ export const methodKinds = ['cash','bank','debit','credit','paylater','other'] a
 export const methodSchema = z.object({
   id,name,kind:z.enum(methodKinds),provider:z.string().trim().max(100),color,sortOrder:order,archived:z.boolean(),
   card:z.object({limitMinor:minor.nullable(),cutDay:day,payDay:day}).optional(),
+  paylater:z.object({dueDay:day}).optional(),
 }).refine(item => (item.kind==='credit') === Boolean(item.card), 'บัตรเครดิตต้องมีข้อมูลรอบบิล')
+  .refine(item => item.kind==='paylater' || !item.paylater, 'ข้อมูลรอบ Pay Later ใช้กับผู้ให้บริการ Pay Later เท่านั้น')
 export const tripSchema=z.object({id,name,startDate:date.nullable(),archived:z.boolean()})
 export const tripsSchema=z.object({...meta,items:z.array(tripSchema).max(500)})
 export type Trip=z.infer<typeof tripSchema>

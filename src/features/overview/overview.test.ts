@@ -7,6 +7,7 @@ import type { PlanningData,Plan,Statement,ScheduleInput } from '../planning/doma
 import { cashTotals,monthsInRange } from '../transactions/domain'
 import type { Entry } from '../transactions/domain'
 import { reportModel } from './report'
+import { dashboardMetrics } from './metrics'
 import { tripSummary } from './tripInsights'
 import { refetchInvalidated } from './useFinancialData'
 
@@ -71,6 +72,37 @@ describe('consumption attribution',()=>{
  it('unknown installment components stay unknown',()=>{const p=debt('d',{mode:'fixed',amount:10000});const e=paid(10000,'d:1');const m=report({...empty,plans:[p],entries:[e]},[e]);expect(m.parts.unknown).toBe(10000);expect(m.consumption).toBe(0)})
  it('rollover carries liability only, then attributes subsequent cash once',()=>{const a=statement('card','2026-06',{purchasesMinor:30000}),b=statement('card','2026-07',{openingBalanceMinor:30000,carriedFrom:[{statementId:a.id,amountMinor:30000}]}),d={...empty,statements:[a,b]};expect(report(d,[]).cashOut).toBe(0);const e=paid(30000,b.id,{date:'2026-07-25',month:'2026-07'});const m=report({...d,entries:[e]},[e],'2026-07-01','2026-07-31','2026-07-26');expect(m.cashOut).toBe(30000);expect(m.consumption).toBe(30000)})
  it('rollover of covered installment keeps principal out of consumption',()=>{const local={...ws,methods:{...ws.methods,items:[...ws.methods.items,card()]}};const p=debt('d',{amount:60000,count:3},'card'),a=statement('card','2026-06',{covered:[{occurrenceId:'d:1',amountMinor:20000}]}),b=statement('card','2026-07',{openingBalanceMinor:20000,carriedFrom:[{statementId:a.id,amountMinor:20000}]}),e=paid(20000,b.id,{date:'2026-07-25',month:'2026-07'}),d={...empty,plans:[p],statements:[a,b],entries:[e]};const m=reportModel([e],d,buildOccurrences(d,local,'2026-07-26'),'2026-07-01','2026-07-31','2026-07-26');expect(m.parts.principal).toBe(20000);expect(m.consumption).toBe(0);expect(m.cashOut).toBe(20000)})
+ it('counts installment purchase once and not as cash today',()=>{
+  const buy=entry(1200000,{treatment:'installmentPurchase',originPlanId:'phone',planningRelevant:true,categoryId:'shopping'})
+  const plan=debt('phone',{amount:1200000,count:6,first:'2026-07-10'})
+  const d={...empty,plans:[plan],entries:[buy]}
+  const m=report(d,[buy])
+  expect(m.installmentPurchases).toBe(1200000)
+  expect(m.cashOut).toBe(0)
+  expect(m.consumption).toBe(1200000)
+ })
+ it('treats Pay Later bills as obligations without fabricating category spending',()=>{
+  const local={...ws,methods:{...ws.methods,items:[...ws.methods.items,{id:'spay',name:'SPayLater',kind:'paylater' as const,provider:'Shopee',color:'#f43f5e',sortOrder:6,archived:false,paylater:{dueDay:15}}]}}
+  const bill={...auditNew(),id:'spay:2026-06',methodId:'spay',billingMonth:'2026-06',dueDate:'2026-06-15',amountMinor:385000,note:''}
+  const d={...empty,paylaterBills:[bill]}
+  const events=buildOccurrences(d,local,today)
+  expect(events.get(bill.id)?.cashRemaining).toBe(385000)
+  const paidEntry=paid(100000,bill.id)
+  const m=reportModel([paidEntry],{...d,entries:[paidEntry]},buildOccurrences({...d,entries:[paidEntry]},local,today),'2026-06-01','2026-06-30',today)
+  expect(m.cashOut).toBe(100000)
+  expect(m.debtCash).toBe(100000)
+  expect(m.parts.unknown).toBe(100000)
+  expect(m.consumption).toBe(0)
+  expect(m.obligations.paylater).toBe(285000)
+ })
+})
+describe('dashboard metrics',()=>{
+ it('does not treat forecast income as received cash',()=>{
+  const metrics=dashboardMetrics({today,finance:ws.finance,entries:[],openingEntries:[],events:buildOccurrences(empty,ws,today),planning:empty,openingLoaded:false})
+  expect(metrics.cashBase).toBeNull()
+  expect(metrics.spendableLabel).toContain('ประมาณ')
+  expect(metrics.forecastIncome).toBeGreaterThanOrEqual(0)
+ })
 })
 describe('shared query cache',()=>{
  it('reuses complete cached scopes on mount but reloads invalidated ones',async()=>{
@@ -102,5 +134,5 @@ it('shows outstanding covered installment only through the statement',()=>{
  const s=statement('card','2026-06',{covered:[{occurrenceId:'d:1',amountMinor:20000}]})
  const d={...empty,plans:[p],statements:[s]}
  const m=reportModel([],d,buildOccurrences(d,local,today),'2026-06-01','2026-06-30',today)
- expect(m.obligations).toEqual({installments:40000,statements:20000,estimates:0})
+ expect(m.obligations).toEqual({installments:40000,statements:20000,estimates:0,paylater:0})
 })

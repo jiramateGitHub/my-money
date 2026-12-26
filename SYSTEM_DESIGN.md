@@ -281,6 +281,8 @@ users/{uid}                         profile
   plans/{id}                        recurring/once/installment
   statements/{cardId:billingMonth}   confirmed statement
   adjustments/{occurrenceId}         sparse overrides/guards
+  paylaterBills/{methodId:YYYY-MM}   monthly Pay Later obligation
+  scenarios/{id}                     isolated what-if scenarios
 ```
 
 One DB, owner path; master/config รวมกลุ่มเล็กเพื่อลด reads; one doc per transaction/plan/statement; embed schedule <=60 rows. ไม่เก็บทุก transaction ใน doc เดียว. Occurrences, provisional statements, forecast, summaries derived ใน browser. ไม่มี payments collection ซ้ำ transaction. Max Firestore document 1 MiB; target master/config <64 KiB, plan <128 KiB. Split only when measured
@@ -306,7 +308,7 @@ Read ID from path; serialize only fields needed. Validate every query field pres
 |---|---|
 | users/{uid} | displayName, schemaVersion, audit fields |
 | masters/categories | items [{id,name,type:income/expense,purpose?:salary/extra/credit/other,icon,color,sortOrder,archived,children:[{id,name,sortOrder,archived}]}] |
-| masters/paymentMethods | items [{id,name,kind:cash/bank/debit/credit/paylater/other,provider,color,sortOrder,archived,card?:{limitMinor,cutDay,payDay}}] |
+| masters/paymentMethods | items [{id,name,kind:cash/bank/debit/credit/paylater/other,provider,color,sortOrder,archived,card?:{limitMinor,cutDay,payDay},paylater?:{dueDay}}] |
 | masters/trips | schemaVersion, revision, items [{id,name,startDate:null/ISO date,archived}] (max 500, stable ID, repeated names allowed) |
 | configs/preferences | locale,currency,timezone,forecastMonths:6/12 |
 | configs/finance | effectiveMonth,salaryMinor,salaryDay,salaryCategoryId,extraMinor,extraDay,extraCategoryId,additions:[{id,date,name,amountMinor,categoryId}],livingMinor,otherMinor,targetMinor,categoryBudgets:map,openingCashMinor,openingMonth |
@@ -862,3 +864,38 @@ Checked 2026-12-09; verify versions/limits at implementation:
 - https://firebase.google.com/docs/firestore/manage-data/enable-offline
 - https://tanstack.com/query/latest/docs/framework/react/guides/important-defaults
 - https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site
+
+### 16.16 Unified transaction, debt and Pay Later redesign (2026-12-26)
+
+Prompt requirements override earlier product text where they conflict. Main navigation stays Dashboard / Transactions / Planning / Reports / Settings.
+
+- Dashboard is the daily overview: spendable amount, cash base when opening cash is known, remaining committed payments, quick actions for expense, income and Pay Later, upcoming payments linking to Transactions due tab, and about six months of future obligations. Forecast income is never treated as cash already received. If opening cash is unknown, spendable is labeled as an estimate from forecast remaining.
+- Transactions is the center for real money events. Entry starts with expense/income. Expense channels are cash/transfer/debit, credit card, and Pay Later. Credit card then offers full purchase, product installment, or cash-advance installment. Ordinary expense keeps the previous short form. Installment and cash-advance forms use `makeSchedule()` and show a live preview. Pay Later opens a multi-month bill editor.
+- New treatment `installmentPurchase` records consumption without cash outflow and without adding a card statement estimate. Optional `originPlanId` links the purchase, cash-advance proceeds, down payment or paid-now fee to the installment plan. Payments still use `occurrenceId` / `planId` / `statementId`.
+- Cash advance stores `loanProceeds` income for cash actually received. Withheld fees reduce cash in. Principal is not earned income and not ordinary purchase spending. The installment plan is the debt obligation.
+- Pay Later monthly bills live in `paylaterBills/{methodId:YYYY-MM}`. Saving replaces the month total; it never appends a second bill. Blank rows do not delete saved bills. Explicit zero is allowed. Updates keep paid history and reject a bill below the paid amount. Fully paid months stay locked unless the user confirms. Provider due day is stored on the existing paylater payment method.
+- Transactions tabs: all records, upcoming payments, debts and installments. Payment, statement, adjustment and plan editors are reused. Covered installments remain payable only through the statement.
+- Planning is forecast and isolated what-if. Saved scenarios live in `scenarios/{id}` and do not change real transactions, debts, dashboard totals or reports. Conversion opens the matching editor, prefills fields, and requires an explicit save. A converted scenario cannot be converted again.
+- Reports keep category, trip, period and cash totals. Installment purchases count once as spending. Pay Later payments are debt cash with unknown category breakdown. Obligations include remaining Pay Later bills.
+- Backup includes `paylaterBills` and `scenarios`. Legacy backups without those groups still parse as empty. No destructive migration. Firestore rules stay owner-UID recursive; no new composite index is required because new collections are read by document ID pagination.
+- Dashboard metrics: `cashBase` = opening cash + cashIn − cashOut from openingMonth through today, only when opening cash is set and intervening months are loaded; otherwise unknown. `spendable` = cashBase − remaining committed payments this month − remaining living budget when cashBase is known; otherwise forecast remaining, labeled as an estimate. Already paid expenses are not subtracted again.
+
+### 16.17 Finance remediation after independent review (2026-12-26)
+
+- Preview and save share `normalizeOriginForm()` / `originTerms()`. Fixed mode keeps the bank installment amount; purchase or withdrawal principal is stored separately. A 12,000 purchase at 2,100 × 6 saves 12,600, not 72,000.
+- Explicit fees are stored independently of schedule rows. Withheld fees reduce cash received once. Paid-now fees create a cash outflow. Financed fees increase 0% repayment. Fixed/custom confirmed amounts do not silently absorb or invent a financing breakdown.
+- Remaining principal uses the same payment allocation as reports, including partial payments. Unknown breakdowns stay unknown.
+- Scenario conversion uses deterministic IDs and marks the scenario in the same Firestore transaction as the real write. Revision 1 no longer bypasses conflict checks. Converted URLs do not reopen an empty editor.
+- Plan edits preserve `originTransactionId`, `feeSettlement` and fee metadata. Backup validation checks both directions of origin links and still accepts legacy records without those fields.
+- Card purchase mutations refresh active `planningInputs` so Upcoming Payments is not stale.
+- Pay Later paste builds the month sequence first, preserves blank rows, and keeps per-provider drafts. Successful save does not ask about unsaved changes.
+- Planning is forecast and what-if only. Real payment, statement and obligation management live on Transactions.
+
+### 16.18 Round 2 corrections (2026-12-26)
+
+- A linked contract or a plan with payment history keeps its original terms on edit. The editor allows the name, provider label and notes to change. The repository also protects the terms, category and method. A withheld or paid-now fee cannot become a financed charge on rename.
+- The form, preview and scenario use the same normalized schedule. A fixed payment must be explicit. Saved custom schedules reopen from the entered text or stored rows. The scenario editor omits unused optional fields and validates the payload before a write.
+- The comparison uses monthly surplus plus financing for net cash flow. Target checks use surplus alone. The cumulative column sums changes in monthly net cash flow. Future loan proceeds enter the disbursement month once.
+- The settlement quote covers outstanding installments due today or earlier and installments due on or after settlement. Intervening payments remain scheduled. Partial payments are retained. Covered installments stay on their statements. The quote plus fees is excluded from ordinary living-budget usage.
+- Saving a scenario returns its new revision for the cache. Real income and its scenario conversion marker share one Firestore transaction. Other supported conversions use the planning transaction. Settlement remains simulation-only.
+- Transactions includes paid history by due month, planned income, and edit/delete actions on eligible statements. Pay Later links open from the URL and allow provider selection. Saving only the current provider requires confirmation before discarding another provider's unsaved work.

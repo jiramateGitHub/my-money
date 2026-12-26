@@ -66,6 +66,8 @@ describe('workspace master/config integrity', () => {
     const item={...data.methods.items[0],id:'card',name:'บัตรตัวอย่าง',kind:'credit' as const,card:{limitMinor:null,cutDay:31,payDay:15}}
     expect(validateChange(data,{key:'methods',value:{...data.methods,items:[...data.methods.items,item]}}).methods.items.at(-1)?.card?.cutDay).toBe(31)
     expect(()=>validateChange(data,{key:'methods',value:{...data.methods,items:[...data.methods.items,{...item,card:{...item.card,cutDay:32}}]}})).toThrow()
+    const paylater={...data.methods.items[0],id:'spay',name:'SPayLater',kind:'paylater' as const,paylater:{dueDay:15}}
+    expect(validateChange(data,{key:'methods',value:{...data.methods,items:[...data.methods.items,paylater]}}).methods.items.at(-1)?.paylater?.dueDay).toBe(15)
   })
   it('rejects type changes and stale revisions',()=>{
     const data=seedWorkspace('2026-12')

@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run --exclude e2e/**"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-thai": "^5.3.1",

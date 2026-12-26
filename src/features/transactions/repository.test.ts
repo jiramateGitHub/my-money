@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { saveScenario } from '../planning/scenarios'
+import { auditNew } from '../planning/domain'
 import { Timestamp } from 'firebase/firestore'
 import { seedWorkspace } from '../settings/schema'
 import { makeFields, transactionSchema } from './domain'
@@ -41,6 +43,19 @@ function fields(change:Partial<EntryDraft>={}){
 }
 beforeEach(()=>{store.docs.clear();store.reads=0;store.writes=0;store.queryCalls=0})
 describe('transaction repository (mock SDK)',()=>{
+  it('converts income with its current scenario revision and rejects a stale second tab',async()=>{
+    const input={...auditNew(),id:'bonus',name:'bonus',kind:'income' as const,payload:{date:today,amountMinor:25000},convertedId:null}
+    const first=await saveScenario('test-owner',input)
+    const current=await saveScenario('test-owner',first)
+    expect(current.revision).toBe(2)
+    const change={id:'buy-bonus',fields:fields({type:'income',categoryId:'extra',amountMinor:25000})}
+    await expect(saveEntry('test-owner',change,first)).rejects.toThrow()
+    expect(store.docs.has(root+'/transactions/buy-bonus')).toBe(false)
+    await saveEntry('test-owner',change,current)
+    expect(store.docs.get(root+'/scenarios/bonus')).toMatchObject({convertedId:change.id,revision:3})
+    await expect(saveEntry('test-owner',change,current)).rejects.toThrow()
+    expect(store.writes).toBe(4)
+  })
   it('creates once with stable ID and permits identical retry without another write',async()=>{
     const change={id:'one',fields:fields()}
     const entry=await saveEntry('test-owner',change)

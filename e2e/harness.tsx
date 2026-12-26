@@ -1,0 +1,72 @@
+import { StrictMode, useMemo, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import TransactionsPage from '../src/features/transactions/TransactionsPage'
+import PlanningPage from '../src/features/planning/PlanningPage'
+import DashboardPage from '../src/features/overview/DashboardPage'
+import ReportsPage from '../src/features/overview/ReportsPage'
+import { PlanEditor } from '../src/features/planning/PlanEditor'
+import { MemoryRouter } from 'react-router-dom'
+import '../src/index.css'
+import { seedWorkspace } from '../src/features/settings/schema'
+import { EntryEditor } from '../src/features/transactions/EntryEditor'
+import { PayLaterEditor } from '../src/features/transactions/PayLaterEditor'
+import { DebtPanel, UpcomingPanel } from '../src/features/transactions/ObligationPanels'
+import { emptyPlanning, buildOccurrences, auditNew, makeSchedule } from '../src/features/planning/domain'
+import { WhatIfEditor } from '../src/features/planning/WhatIfEditor'
+import { bangkokToday,shiftMonth } from '../src/lib/dates'
+
+const today=bangkokToday()
+const workspace=seedWorkspace(today.slice(0,7))
+workspace.methods.items.push(
+  {id:'card',name:'บัตรทดสอบ',kind:'credit',provider:'KBank',color:'#6366f1',sortOrder:2,archived:false,card:{limitMinor:null,cutDay:5,payDay:25}},
+  {id:'spay',name:'SPayLater',kind:'paylater',provider:'Shopee',color:'#f43f5e',sortOrder:3,archived:false,paylater:{dueDay:15}},
+)
+workspace.methods.items.push({id:'later',name:'Other Later',kind:'paylater',provider:'Example',color:'#f43f5e',sortOrder:4,archived:false,paylater:{dueDay:12}})
+const planning={
+  ...emptyPlanning(),
+  paylaterBills:[{...auditNew(),id:'spay:2027-01',methodId:'spay',billingMonth:'2027-01',dueDate:'2027-01-15',amountMinor:325000,note:''}],
+  plans:[{...auditNew(),id:'phone',kind:'installment' as const,name:'โทรศัพท์',categoryId:'shopping',subcategoryId:null,methodId:'card',provider:'KBank',note:'',status:'active' as const,inactiveFrom:null,terms:makeSchedule({mode:'zero',amount:1200000,principal:null,down:0,count:6,first:'2027-01-10',rateScaled:0,ratePeriod:'year',fee:0,prior:0,debtType:'installment'},today)}],
+}
+
+const client=new QueryClient({defaultOptions:{queries:{enabled:false,staleTime:Infinity}}})
+const month=today.slice(0,7)
+const first=shiftMonth(month,1)+'-10'
+client.setQueryData(['uid','test','planningInputs'],planning)
+client.setQueryData(['uid','test','scenarios'],[
+  {...auditNew(),name:'ทดลองเงินกู้',kind:'cashAdvance',id:'loan',convertedId:null,payload:{date:today,first,amount:3000000,count:12,mode:'zero',fee:90000,feeSettlement:'withheld',categoryId:'shopping',methodId:'card'}},
+  {...auditNew(),name:'เงินกู้เดือนหน้า',kind:'cashAdvance',id:'future',convertedId:null,payload:{date:first,first:shiftMonth(month,2)+'-10',amount:3000000,count:12,mode:'zero',fee:90000,feeSettlement:'withheld',categoryId:'shopping',methodId:'card'}},
+  {...auditNew(),name:'โบนัส',kind:'income',id:'bonus',convertedId:null,payload:{date:today,amountMinor:500000,categoryId:'extra'}}
+])
+for(let i=-24;i<=12;i++)client.setQueryData(['uid','test','transactions',shiftMonth(month,i)],[])
+const historyData={
+  ...planning,
+  paylaterBills:[{...planning.paylaterBills[0],id:'spay:'+month,dueDate:today,billingMonth:month}],
+  entries:[{...auditNew(),id:'paid',title:'ยอดที่จ่ายแล้ว',type:'expense' as const,status:'settled' as const,date:today,month,amountMinor:325000,categoryId:'other',subcategoryId:null,paymentMethodId:'cash',treatment:'ordinary' as const,occurrenceId:'spay:'+month,planId:null,statementId:null,cardId:null,billingMonth:null,cardDue:null,deletedAt:null,importKey:null,note:'',planningRelevant:true}],
+  statements:[{...auditNew(),id:'card:'+month,cardId:'card',billingMonth:month,dueDate:today,purchasesMinor:60000,feesMinor:0,openingBalanceMinor:0,covered:[],carriedFrom:[],note:'',minimumMinor:null,plannedPaymentMinor:null}]
+}
+const contract={...planning.plans[0],terms:{...planning.plans[0].terms,originTransactionId:'buy',feeSettlement:'withheld' as const,explicitFeeMinor:50000}}
+function Harness(){
+  const view=new URLSearchParams(location.search).get('view')??'expense'
+  const [notice,setNotice]=useState('')
+  const events=useMemo(()=>buildOccurrences(planning,workspace,today),[ ])
+  return <main className="page-content">
+    <p className="small muted">ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง</p>
+    {notice&&<p role="status">{notice}</p>}
+    {view==='rename'&&<PlanEditor workspace={workspace} original={contract} onClose={()=>{}} save={async plan=>{
+      if(plan.kind==='installment')setNotice(plan.name+' '+plan.terms.rows.reduce((s,row)=>s+row.amountMinor,0))
+    }}/>}
+    {(view==='transactions'||view==='income')&&<TransactionsPage uid="test" workspace={workspace}/>}
+    {view==='planning'&&<PlanningPage uid="test" workspace={workspace}/>}
+    {view==='dashboard'&&<DashboardPage uid="test" workspace={workspace}/>}
+    {view==='reports'&&<ReportsPage uid="test" workspace={workspace}/>}
+    {view==='expense'&&<EntryEditor workspace={workspace} history={[]} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice('ปิดฟอร์ม')} save={async()=>{setNotice('บันทึกรายจ่ายจำลอง')}} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}
+    {view==='paylater'&&<PayLaterEditor workspace={workspace} data={planning} methodId="spay" onClose={()=>setNotice('ปิด Pay Later')} save={async(_id,rows)=>{setNotice('บันทึก '+rows.length+' เดือน')}}/>}
+    {view==='history'&&<UpcomingPanel uid="test" workspace={workspace} data={historyData} events={buildOccurrences(historyData,workspace,today)} month={month} onMonth={()=>{}} save={async cmd=>{if(cmd.kind==='statement')setNotice(cmd.remove?'ลบบิลจำลอง':'แก้บิลจำลอง')}} busy={false}/>}
+    {view==='due'&&<UpcomingPanel uid="test" workspace={workspace} data={planning} events={events} month={today.slice(0,7)} onMonth={()=>{}} save={async()=>{}} busy={false}/>}
+    {view==='debt'&&<DebtPanel workspace={workspace} data={planning} events={events} save={async()=>{}}/>}
+    {view==='whatif'&&<WhatIfEditor workspace={workspace} planning={planning} onClose={()=>setNotice('ปิดทดลองแผน')} onScenario={scenario=>setNotice('จำลอง '+scenario.name)}/>}
+  </main>
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={[location.search.includes('view=income')?'/transactions?add=income&convert=bonus':'/transactions?tab=debt']}><Harness/></MemoryRouter></QueryClientProvider></StrictMode>)

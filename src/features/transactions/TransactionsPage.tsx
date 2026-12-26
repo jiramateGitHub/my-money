@@ -12,11 +12,20 @@ import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
 import { compareTripsByStartDate,tripLabel } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
-import { cashTotals, csvText, filterEntries, linked, monthsInRange } from './domain'
+import { cashTotals, csvText, filterEntries, linked, monthsInRange, originated } from './domain'
 import type { Entry, EntryFields, Filters } from './domain'
 import { loadMonth, loadTripEntries, saveMonthlyIncome, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
 import type { EntryChange } from './repository'
 import { EntryEditor } from './EntryEditor'
+import { PayLaterEditor } from './PayLaterEditor'
+import { UpcomingPanel, DebtPanel } from './ObligationPanels'
+import { PlanEditor } from '../planning/PlanEditor'
+import { auditNew, buildOccurrences } from '../planning/domain'
+import type { Plan } from '../planning/domain'
+import { commitPlanning, loadPlanning, planningKey } from '../planning/repository'
+import type { OriginCommand, PayLaterRow, PlanningCommand } from '../planning/repository'
+import { loadScenarios, scenariosKey } from '../planning/scenarios'
+import { bangkokToday } from '../../lib/dates'
 
 const monthRange=(month:string)=>({start:month+'-01',end:dateAt(month,31)})
 const defaults=():Filters=>({...monthRange(currentMonth()),search:'',type:'',status:'',categoryId:'',subcategoryId:'',tripId:''})
@@ -42,6 +51,18 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [shown,setShown]=useState(pageSize)
   const [notice,setNotice]=useState('')
   const [expandedRow,setExpandedRow]=useState<string|null>(null)
+  const [tab,setTab]=useState<'all'|'due'|'debt'>(params.get('tab')==='due'?'due':params.get('tab')==='debt'?'debt':'all')
+  const [dueMonth,setDueMonth]=useState(currentMonth())
+  const paylaterOpen=params.get('paylater')==='1'
+  function closePayLater(){
+    setParams({tab},{replace:true})
+  }
+  const planningQuery=useQuery({queryKey:planningKey(uid),queryFn:({signal})=>loadPlanning(uid,signal)})
+  const planning=planningQuery.data
+  const convertId=params.get('convert')
+  const scenarioQuery=useQuery({queryKey:scenariosKey(uid),queryFn:({signal})=>loadScenarios(uid,signal),enabled:!!convertId})
+  const convertScenario=scenarioQuery.data?.find(item=>item.id===convertId)
+  const events=useMemo(()=>{try{return planning?buildOccurrences(planning,workspace,bangkokToday()):new Map()}catch{return new Map()}},[planning,workspace])
   const activeEditor=editing??(params.has('add')?{type:params.get('add')==='income'?'income':'expense'} as Editing:null)
   const closeEditor=()=>{setEditing(null);if(params.has('add'))setParams({}, {replace:true})}
   const openEditor=(type:Entry['type'],original?:Entry)=>{setNotice('');setEditing({type,original})}
@@ -67,7 +88,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const visible=filterEntries(entries,filters,workspace,allDates)
   const totals=cashTotals(visible)
   const mutation=useMutation({
-    mutationFn:(change:EntryChange)=>saveEntry(uid,change),
+    mutationFn:(change:EntryChange)=>saveEntry(uid,change,convertScenario?.kind==='income'?convertScenario:undefined),
     onSuccess:async(entry,change)=>{
       if(!change.original&&!change.remove&&entry.type==='expense'){
         const tripId=entry.tripId??null
@@ -92,7 +113,11 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       }
       const trips=new Set([entry.tripId,change.original?.tripId])
       for(const tripId of trips)if(tripId)await queryClient.invalidateQueries({queryKey:tripTransactionsKey(uid,tripId)})
-      if(entry.planningRelevant||change.original?.planningRelevant)await queryClient.invalidateQueries({queryKey:['uid',uid,'planningInputs'],exact:true,refetchType:'none'})
+      if(entry.planningRelevant||change.original?.planningRelevant)await queryClient.invalidateQueries({queryKey:planningKey(uid),exact:true,refetchType:'active'})
+      if(convertScenario&&!convertScenario.convertedId&&!change.remove&&convertScenario.kind==='income'){
+        await queryClient.invalidateQueries({queryKey:scenariosKey(uid)})
+        setParams({}, {replace:true})
+      }
       setNotice((change.remove?'ลบรายการแล้ว':'บันทึกรายการแล้ว')+(entry.treatment==='cardPurchase'||change.original?.treatment==='cardPurchase'?' · หากยืนยันใบแจ้งยอดแล้ว กรุณาตรวจยอดใบแจ้งยอดอีกครั้ง':''))
     },
   })
@@ -103,6 +128,33 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     setNotice('บันทึกรายรับแล้ว '+rows.length+' รายการ')
   }
   async function save(change:EntryChange){await mutation.mutateAsync(change)}
+  async function refreshPlanning(){await queryClient.invalidateQueries({queryKey:planningKey(uid),exact:true,refetchType:'active'})}
+  async function savePlanning(command:PlanningCommand,conversion?:{id:string;revision:number;convertedId:string}){
+    if(!planning)throw Error('ข้อมูลแผนยังโหลดไม่ครบ')
+    const result=await commitPlanning(uid,planning,workspace,command,conversion)
+    queryClient.setQueryData(planningKey(uid),result.data)
+    for(const {entry,oldMonth} of result.entries){
+      for(const month of new Set([entry.month,oldMonth].filter((value):value is string=>!!value))){
+        await queryClient.invalidateQueries({queryKey:transactionsKey(uid,month),exact:true,refetchType:'active'})
+      }
+    }
+    setNotice('บันทึกข้อมูลแล้ว')
+  }
+  async function saveOrigin(command:OriginCommand){
+    const conversion=convertScenario&&!convertScenario.convertedId?{id:convertScenario.id,revision:convertScenario.revision,convertedId:command.purchaseId}:undefined
+    await savePlanning(command,conversion)
+    await refreshPlanning()
+    if(command.purchase.tripId)await queryClient.invalidateQueries({queryKey:tripTransactionsKey(uid,command.purchase.tripId)})
+    if(conversion){await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}
+  }
+  async function savePayLater(methodId:string,rows:PayLaterRow[]){
+    const month=convertScenario?.payload.billingMonth
+    if(convertScenario&&(convertScenario.kind!=='paylater'||convertScenario.payload.methodId!==methodId||!rows.some(r=>r.billingMonth===month)))throw Error('กรุณาตรวจสอบเดือนและผู้ให้บริการตามสถานการณ์')
+    const conversion=convertScenario?{id:convertScenario.id,revision:convertScenario.revision,convertedId:methodId+':'+month}:undefined
+    await savePlanning({kind:'paylater',methodId,rows},conversion)
+    await refreshPlanning()
+    if(conversion){await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}
+  }
   function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize);setExpandedRow(null)}
   function chooseTrip(nextTrip:string){
     if(nextTrip===tripId)return
@@ -142,8 +194,14 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     subcategoryOptions.find(c=>c.id===filters.subcategoryId)?.name,
   ].filter(Boolean)
   return <>
-    <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
+    <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>setParams({paylater:'1',tab})}>อัปเดต Pay Later</button><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
     {notice&&<p className="success-text" role="status">{notice}</p>}
+    {convertId&&(scenarioQuery.isError||scenarioQuery.isSuccess&&!convertScenario||convertScenario?.convertedId)&&<p role="alert" className="notice">สถานการณ์ไม่พร้อมใช้งานหรือถูกแปลงแล้ว <button className="button compact" onClick={closeEditor}>กลับไปรายการ</button></p>}
+    {convertId&&scenarioQuery.isPending&&<p className="notice" role="status">กำลังโหลดสถานการณ์…</p>}
+    <div className="planning-tabs" role="tablist" aria-label="มุมมองรายการ">{([['all','รายการทั้งหมด'],['due','รอชำระ'],['debt','หนี้และผ่อน']] as const).map(([key,label])=><button type="button" key={key} role="tab" className={'plan-tab '+(tab===key?'active':'')} aria-selected={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
+    {tab==='due'&&(planningQuery.isPending?<section className="panel state-box" role="status">กำลังโหลดยอดรอชำระ…</section>:planningQuery.isError||!planning?<section className="panel state-box" role="alert"><p>{dataError(planningQuery.error)}</p></section>:<UpcomingPanel uid={uid} workspace={workspace} data={planning} events={events} month={dueMonth} onMonth={setDueMonth} save={savePlanning} busy={false}/>)}
+    {tab==='debt'&&(planningQuery.isPending?<section className="panel state-box" role="status">กำลังโหลดหนี้และผ่อน…</section>:planningQuery.isError||!planning?<section className="panel state-box" role="alert"><p>{dataError(planningQuery.error)}</p></section>:<DebtPanel workspace={workspace} data={planning} events={events} save={savePlanning}/>)}
+    {tab==='all'&&<>
     <section className="panel ledger-filter-panel transaction-filters" aria-label="ตัวกรองรายการ">
       {!allDates&&<>
       <div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={filters.start.slice(0,7)} onChange={selectMonth}/><button className="icon-button" aria-label="เดือนถัดไป" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><PeriodPresets current={current} selected={filters.start.slice(0,7)} custom={rangeMode==='custom'} onMonth={selectMonth} onCustom={()=>setRangeMode('custom')}/></div>
@@ -185,9 +243,10 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
           const category=workspace.categories.items.find(c=>c.id===entry.categoryId),method=workspace.methods.items.find(m=>m.id===entry.paymentMethodId)
           const child=category?.children.find(c=>c.id===entry.subcategoryId)
           const trip=workspace.trips.items.find(t=>t.id===entry.tripId)
-          const isLinked=linked(entry),expanded=expandedRow===entry.id,actionsId='ledger-actions-'+entry.id
+          const isLinked=linked(entry),isOrigin=originated(entry),expanded=expandedRow===entry.id,actionsId='ledger-actions-'+entry.id
           const pending=entry.status==='pending'
-          const status=entry.type==='income'?(pending?'รอรับ':'รับแล้ว'):(pending?'รอจ่าย':'จ่ายแล้ว')
+          const cashEvent=entry.treatment==='cardPurchase'||entry.treatment==='installmentPurchase'
+          const status=entry.type==='income'?(pending?'รอรับ':'รับแล้ว'):cashEvent?'ยังไม่ตัดเงิน':(pending?'รอจ่าย':'จ่ายแล้ว')
           return <Fragment key={entry.id}>
           {visible[index-1]?.date!==entry.date&&<h3 className="ledger-day"><time dateTime={entry.date}>{dateLabel(entry.date)}</time></h3>}
           <article className={'ledger-row compact-ledger-row'+(expanded?' expanded':'')} aria-label={dateLabel(entry.date)}>
@@ -196,14 +255,14 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
               <div className="ledger-copy">
                 <strong className="ledger-title">{entry.title}</strong>
                 <p className="ledger-meta">{category?.name??entry.categoryId}{child?' / '+child.name:''}{method&&<span className="ledger-method">{method.name}</span>}</p>
-                {(entry.replacesIncome||entry.tripId||entry.treatment!=='ordinary'||isLinked)&&<p className="ledger-meta ledger-extra">{[entry.replacesIncome==='salary'?'แทนเงินเดือนตามแผน':entry.replacesIncome==='extra'?'แทนรายได้ประจำอื่น':'',entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='loanProceeds'?'เงินกู้ที่ได้รับ':'',isLinked?'เชื่อมแผนแล้ว':''].filter(Boolean).join(' · ')}</p>}
+                {(entry.replacesIncome||entry.tripId||entry.treatment!=='ordinary'||isLinked||isOrigin)&&<p className="ledger-meta ledger-extra">{[entry.replacesIncome==='salary'?'แทนเงินเดือนตามแผน':entry.replacesIncome==='extra'?'แทนรายได้ประจำอื่น':'',entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='installmentPurchase'?'ซื้อแบบผ่อน · ยังไม่ตัดเงิน':'',entry.treatment==='loanProceeds'?(entry.originPlanId?'ถอนเงินผ่อน · ไม่ใช่รายได้':'เงินกู้ที่ได้รับ'):'',isLinked?'ชำระหนี้ / แผน':'',isOrigin&&!isLinked?'เชื่อมแผนผ่อนแล้ว':''].filter(Boolean).join(' · ')}</p>}
               </div>
             </div>
             <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>
             <span className={'tag ledger-status '+(pending?'pending-tag':'settled-tag')}>{status}</span>
             <button className="icon-button ledger-manage" type="button" aria-label={'จัดการ '+entry.title} title="จัดการรายการ" aria-expanded={expanded} aria-controls={expanded?actionsId:undefined} onClick={()=>setExpandedRow(expanded?null:entry.id)}><MoreHorizontal size={20}/></button>
             {expanded&&<div className="ledger-action-panel" id={actionsId}>
-              {isLinked?<Link className="button compact" to={"/planning?occurrence="+encodeURIComponent(entry.occurrenceId??entry.statementId??"")}>จัดการยอดชำระที่เชื่อมแผน</Link>:<>
+              {isLinked?<button className="button compact" type="button" onClick={()=>{setDueMonth(events.get(entry.occurrenceId??'')?.due.slice(0,7)??entry.month);setTab('due')}}>จัดการยอดชำระที่เชื่อมแผน</button>:isOrigin?<button className="button compact" type="button" onClick={()=>setTab('debt')}>ดูแผนผ่อน</button>:<>
                 <button className="button compact" type="button" aria-label={'แก้ไข '+entry.title} disabled={mutation.isPending} onClick={()=>openEditor(entry.type,entry)}><Pencil size={16}/>แก้ไข</button>
                 <button className="button compact danger" type="button" aria-label={'ลบ '+entry.title} disabled={mutation.isPending} onClick={()=>{setNotice('');setDeleting(entry)}}><Trash2 size={16}/>ลบ</button>
                 {!entry.replacesIncome&&entry.treatment==='ordinary'&&<Link className="button compact" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}
@@ -215,7 +274,11 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       </div>}
       </section>
     </>}
-    {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} lastExpenseTripId={lastExpenseTripId} onClose={closeEditor} save={save} saveMany={saveMany} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
+    </>}
+    {activeEditor&&(!convertId||(convertScenario&&!convertScenario.convertedId&&convertScenario.kind!=='paylater'&&convertScenario.kind!=='recurring'&&convertScenario.kind!=='once'&&convertScenario.kind!=='settlement'))&&<EntryEditor key={(convertScenario?.id??activeEditor.original?.id??activeEditor.type)} workspace={workspace} history={history} original={activeEditor.original} type={convertScenario?.kind==='income'?'income':activeEditor.type} lastExpenseTripId={lastExpenseTripId} planning={planning} convertScenario={convertScenario} onClose={closeEditor} save={save} saveMany={saveMany} saveOrigin={saveOrigin} savePayLater={savePayLater} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
+    {(paylaterOpen||convertScenario?.kind==='paylater'&&!convertScenario.convertedId)&&planning&&<PayLaterEditor workspace={workspace} data={planning} methodId={String(convertScenario?.payload.methodId??params.get('provider')??'')} conversion={convertScenario?.kind==='paylater'?{billingMonth:String(convertScenario.payload.billingMonth??''),amountMinor:Number(convertScenario.payload.amountMinor??0),dueDate:String(convertScenario.payload.dueDate??'')}:undefined} onClose={closePayLater} save={savePayLater}/>}
+    {convertScenario?.kind==='settlement'&&!convertScenario.convertedId&&<p className="notice">การปิดหนี้ก่อนกำหนดยังสร้างรายการจริงจากสถานการณ์นี้ไม่ได้ กรุณาชำระจากแท็บรอชำระหลังตรวจยอดกับผู้ให้กู้</p>}
+    {convertScenario&&(convertScenario.kind==='recurring'||convertScenario.kind==='once')&&!convertScenario.convertedId&&<PlanEditor workspace={workspace} original={(convertScenario.kind==='once'?{...auditNew(),id:'plan-'+convertScenario.id,kind:'once',name:convertScenario.name,categoryId:String(convertScenario.payload.categoryId??'other'),subcategoryId:null,methodId:null,provider:'',note:'',status:'active',inactiveFrom:null,terms:{dueDate:String(convertScenario.payload.date??''),amountMinor:Number(convertScenario.payload.amountMinor??0),estimated:false}}:{...auditNew(),id:'plan-'+convertScenario.id,kind:'recurring',name:convertScenario.name,categoryId:String(convertScenario.payload.categoryId??'other'),subcategoryId:null,methodId:null,provider:'',note:'',status:'active',inactiveFrom:null,terms:{startDate:String(convertScenario.payload.date??''),endDate:null,intervalMonths:1,amountMinor:Number(convertScenario.payload.amountMinor??0),estimated:false}}) as Plan} onClose={()=>setParams({}, {replace:true})} save={async plan=>{await savePlanning({kind:'plan',plan},{id:convertScenario.id,revision:convertScenario.revision,convertedId:plan.id});await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}}/>}
     {deleting&&<Editor title="ลบรายการ" description="เมื่อลบแล้ว รายการนี้จะไม่รวมในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?{deleting.replacesIncome&&' เมื่อลบจะกลับไปใช้ยอดตามแผนของเดือนนี้'}</p></Editor>}
   </>
 }

@@ -13,10 +13,11 @@ const modes={zero:'ผ่อน 0%',fixed:'ยอดผ่อนคงที่'
 export function ScheduleTable({rows}:{rows:ScheduleRow[]}){
  return <div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตารางงวด"><table><thead><tr><th>งวด</th><th>ครบกำหนด</th><th>ยอดจ่าย</th><th>เงินต้น</th><th>ดอกเบี้ย</th><th>ค่าธรรมเนียม</th></tr></thead><tbody>{rows.map(r=><tr key={r.ordinal}><td>{r.ordinal}</td><td>{dateLabel(r.dueDate)}</td>{[r.amountMinor,r.principalMinor,r.interestMinor,r.feeMinor].map((v,i)=><td key={i}>{v===null?'—':money(v)}</td>)}</tr>)}</tbody></table></div>
 }
-export function PlanEditor({workspace,original,locked=false,initialKind='recurring',simulate,onSimulation,save,onClose}:{workspace:Workspace;original?:Plan;locked?:boolean;initialKind?:Plan['kind'];simulate?:boolean;onSimulation?:(plan:Plan)=>void;save:(plan:Plan)=>Promise<void>;onClose:()=>void}){
+export function PlanEditor({workspace,original,locked:readOnly=false,initialKind='recurring',simulate,onSimulation,save,onClose}:{workspace:Workspace;original?:Plan;locked?:boolean;initialKind?:Plan['kind'];simulate?:boolean;onSimulation?:(plan:Plan)=>void;save:(plan:Plan)=>Promise<void>;onClose:()=>void}){
  const id=useRef(original?.id??crypto.randomUUID())
  const [kind,setKind]=useState<Plan['kind']>(original?.kind??(simulate?'installment':initialKind))
  const t=original?.kind==='installment'?original.terms:undefined
+ const locked=readOnly||!!t?.originTransactionId
  const [name,setName]=useState(original?.name??'')
  const [categoryId,setCategory]=useState(original?.categoryId??'')
  const [child,setChild]=useState(original?.subcategoryId??'')
@@ -49,7 +50,8 @@ export function PlanEditor({workspace,original,locked=false,initialKind='recurri
    const [dueDate,a,p,interest,f]=line.split(',').map(v=>v.trim())
    return {ordinal:i+1,dueDate,amountMinor:parseMinor(a??''),principalMinor:p?parseMinor(p):null,interestMinor:interest?parseMinor(interest):null,feeMinor:f?parseMinor(f):null}
   }):undefined
-  return makeSchedule({mode,amount:mode==='custom'?0:parseMinor(amount),principal:principal.trim()?parseMinor(principal):null,down:parseMinor(down),count,first,rateScaled:Math.round(r*10000),ratePeriod,fee:parseMinor(fee),prior:simulate?0:prior,custom:rows,debtType})
+  const schedule=makeSchedule({mode,amount:mode==='custom'?0:parseMinor(amount),principal:principal.trim()?parseMinor(principal):null,down:parseMinor(down),count,first,rateScaled:Math.round(r*10000),ratePeriod,fee:parseMinor(fee),prior:simulate?0:prior,custom:rows,debtType})
+  return schedule
  }
  async function submit(){
   const base={...auditNew(),id:id.current,name:name.trim()|| (simulate?'แผนจากการลองผ่อน':''),categoryId:categoryId|| (simulate?categories[0]?.id??'':''),subcategoryId:child||null,methodId:method||null,provider,note,status:original?.status??'active' as const,inactiveFrom:original?.inactiveFrom??null,revision:original?.revision??1}
@@ -62,7 +64,7 @@ export function PlanEditor({workspace,original,locked=false,initialKind='recurri
   if(simulate){if(plan.kind!=='installment'||plan.terms.rows[0].dueDate<bangkokToday()||plan.terms.rows.at(-1)!.dueDate.slice(0,7)>shiftMonth(bangkokToday().slice(0,7),96))throw Error('จำลองตั้งแต่วันนี้และภายใน 97 เดือน');onSimulation?.(plan)}
   else await save(plan)
  }
- return <Editor title={simulate?'ลองผ่อนเพิ่ม':original?'แก้ไขแผนจ่าย':'เพิ่มแผนจ่าย'} description={locked?'แผนมีประวัติแล้ว แก้ได้เฉพาะชื่อ ผู้ให้บริการและหมายเหตุ':'กำหนดภาระตามจริง โดยไม่สร้างรายการชำระทันที'} onClose={onClose} onSave={submit} saveLabel={simulate?'คำนวณ':'บันทึกแผน'}>
+ return <Editor title={simulate?'ลองผ่อนเพิ่ม':original?'แก้ไขแผนจ่าย':'เพิ่มแผนจ่าย'} description={locked?'แผนเชื่อมรายการจริงหรือมีประวัติแล้ว แก้ได้เฉพาะชื่อ ผู้ให้บริการและหมายเหตุ':'กำหนดภาระตามจริง โดยไม่สร้างรายการชำระทันที'} onClose={onClose} onSave={submit} saveLabel={simulate?'คำนวณ':'บันทึกแผน'}>
  <div className="form-grid">
  <label className="field full">ชื่อรายการ<input required={!simulate} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
  {!simulate&&<div className="full"><SearchSelect label="ประเภทแผน" searchable={false} disabled={Boolean(original)} value={kind}

@@ -1,0 +1,126 @@
+import { test, expect } from '@playwright/test'
+
+const widths=[360,390,768,1024,1440]
+
+for(const width of widths){
+  test(`isolated finance views have no overflow at ${width}px`, async({page})=>{
+    await page.setViewportSize({width,height:900})
+    for(const view of ['expense','paylater','due','debt','whatif','dashboard','reports','planning','transactions']){
+      await page.goto('/e2e/harness.html?view='+view)
+      await expect(page.getByText('ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง')).toBeVisible()
+      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1)
+      expect(overflow, view+' overflow at '+width).toBeFalsy()
+    }
+  })
+}
+
+test('ordinary expense editor stays short and credit modes appear after choosing card', async({page})=>{
+  await page.goto('/e2e/harness.html?view=expense')
+  await expect(page.getByLabel('จำนวนเงิน (บาท)')).toBeVisible()
+  await page.getByRole('button',{name:'บัตรเครดิต'}).click()
+  await expect(page.getByRole('button',{name:'ซื้อเต็มจำนวน'})).toBeVisible()
+  await page.getByRole('button',{name:'ผ่อนสินค้า'}).click()
+  await expect(page.getByLabel('ยอดซื้อ (บาท)')).toBeVisible()
+  await page.getByRole('button',{name:'ถอนเงินผ่อน'}).click()
+  await expect(page.getByLabel('ยอดถอน (บาท)')).toBeVisible()
+})
+
+test('pay later paste fills three months and save does not warn about unsaved changes', async({page})=>{
+  await page.goto('/e2e/harness.html?view=paylater')
+  const first=page.getByLabel(/ยอดบิล /).first()
+  await first.click()
+  await first.evaluate((el,text)=>{
+    const event=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()})
+    event.clipboardData?.setData('text',text)
+    el.dispatchEvent(event)
+  }, '3850\n2600\n1480')
+  await expect(page.getByLabel(/ยอดบิล /)).toHaveCount(3)
+  await expect(page.getByText('รวมยอดล่าสุด ฿7,930.00')).toBeVisible()
+  page.once('dialog', dialog=>{throw new Error('unexpected confirm: '+dialog.message())})
+  await page.getByRole('button',{name:'บันทึก'}).click()
+  await expect(page.getByText('ปิด Pay Later')).toBeVisible()
+})
+
+test('debt tab groups cards, installments and pay later', async({page})=>{
+  await page.goto('/e2e/harness.html?view=debt')
+  await expect(page.getByRole('heading',{name:'บัตรเครดิต'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'สินค้าผ่อนและเงินกู้'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Pay Later'})).toBeVisible()
+  await expect(page.getByRole('link',{name:'อัปเดตยอด'})).toBeVisible()
+})
+
+test('changing only the name keeps withheld fees out of installments',async({page})=>{
+  await page.goto('/e2e/harness.html?view=rename')
+  await page.getByLabel('ชื่อรายการ').fill('Renamed')
+  await page.getByRole('button',{name:'บันทึกแผน'}).click()
+  await expect(page.getByText('Renamed 1200000')).toBeVisible()
+})
+test('selecting cash again resets card treatment and keeps the amount',async({page})=>{
+  await page.goto('/e2e/harness.html?view=expense')
+  await page.getByLabel('จำนวนเงิน (บาท)').fill('345')
+  for(const name of ['บัตรเครดิต','ผ่อนสินค้า','เงินสด / โอน / เดบิต'])await page.getByRole('button',{name,exact:true}).click()
+  await expect(page.getByLabel('จำนวนเงิน (บาท)')).toHaveValue('345')
+  await expect(page.getByText('วิธีชำระ (ไม่บังคับ)',{exact:true})).toBeVisible()
+})
+test('debt shortcut opens and reopens the provider editor in the same route',async({page})=>{
+  await page.goto('/e2e/harness.html?view=transactions')
+  for(let i=0;i<2;i++){
+    await page.getByRole('link',{name:'อัปเดตยอด',exact:true}).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('button',{name:'ยกเลิก'}).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+})
+test('comparison shows proceeds, repayments and restores the editor',async({page})=>{
+  await page.goto('/e2e/harness.html?view=planning')
+  await page.getByRole('button',{name:'เปรียบเทียบ'}).first().click()
+  const rows=page.locator('tbody tr')
+  await expect(rows.first().locator('td').nth(3)).toHaveText('฿29,100.00')
+  await expect(rows.nth(1).locator('td').nth(3)).toHaveText('-฿2,500.00')
+  await page.getByRole('button',{name:'แก้ไขสถานการณ์'}).click()
+  await expect(page.getByLabel('ยอดถอน (บาท)')).toHaveValue('30000.00')
+  await expect(page.getByLabel('ค่าธรรมเนียม (บาท)',{exact:true})).toHaveValue('900.00')
+})
+test('income conversion prefills a single real entry',async({page})=>{
+  await page.goto('/e2e/harness.html?view=income')
+  await expect(page.getByLabel('จำนวนเงิน (บาท)')).toHaveValue('5000.00')
+  await expect(page.getByLabel('ชื่อรายการ',{exact:true})).toHaveValue('โบนัส')
+})
+
+test('other providers retain their drafts and block accidental close',async({page})=>{
+  await page.goto('/e2e/harness.html?view=paylater')
+  const amount=page.getByLabel(/ยอดบิล /).first()
+  await amount.fill('4123')
+  const select=async(name:string)=>{
+    await page.getByRole('button',{name:/ผู้ให้บริการ/}).click()
+    await page.getByRole('option',{name}).click()
+  }
+  await select('Other Later')
+  let prompted=false
+  page.on('dialog',async dialog=>{prompted=true;await dialog.dismiss()})
+  await page.getByRole('button',{name:'ยกเลิก'}).click()
+  expect(prompted).toBe(true)
+  await select('SPayLater')
+  await expect(amount).toHaveValue('4123')
+})
+test('paid bills retain payment history and unsettled statements have edit and delete actions',async({page})=>{
+  await page.goto('/e2e/harness.html?view=history')
+  await page.getByText(/ชำระครบแล้ว [(]/).click()
+  await page.getByText(/ประวัติชำระ/).click()
+  await expect(page.getByRole('button',{name:'แก้ไขยอดชำระ ยอดที่จ่ายแล้ว'})).toBeVisible()
+  await page.getByRole('button',{name:'แก้ไขใบแจ้งยอด'}).click()
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('แก้ไขใบแจ้งยอด')
+  await page.getByRole('button',{name:'ยกเลิก'}).click()
+  await page.getByRole('button',{name:'ลบใบแจ้งยอด'}).click()
+  await page.getByRole('button',{name:'ยืนยันลบ'}).click()
+  await expect(page.getByText('ลบบิลจำลอง')).toBeVisible()
+})
+
+test('future cash proceeds enter only the disbursement month and carry through the cumulative difference',async({page})=>{
+  await page.goto('/e2e/harness.html?view=planning')
+  await page.getByRole('button',{name:'เปรียบเทียบ'}).nth(1).click()
+  const rows=page.locator('tbody tr')
+  await expect(rows.nth(0).locator('td').nth(3)).toHaveText('฿0.00')
+  await expect(rows.nth(1).locator('td').nth(3)).toHaveText('฿29,100.00')
+  await expect(rows.nth(2).locator('td').nth(4)).toHaveText('฿26,600.00')
+})

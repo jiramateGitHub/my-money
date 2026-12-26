@@ -54,6 +54,7 @@ export function reportModel(selected:Entry[],planning:PlanningData,events:Map<st
       if(include)parts.unknown+=external+Math.max(0,after-offset)-Math.max(0,before-offset)
       return
     }
+    if(event.kind==='paylater'){if(include)parts.unknown+=amount;return}
     if(include){consume(event.categoryId,amount,true);if(event.kind==='recurring')add(recurring,event.categoryId,amount)}
   }
   // Replay linked cash history outside the selected period only to determine cumulative allocation.
@@ -62,15 +63,16 @@ export function reportModel(selected:Entry[],planning:PlanningData,events:Map<st
     if(e.type!=='expense')continue
     const include=selectedIds.has(e.id)&&e.date>=start&&e.date<=end
     const event=e.occurrenceId?events.get(e.occurrenceId):undefined
-    if(event){if(include&&['installment','down','statement'].includes(event.kind))debtCash+=e.amountMinor;allocate(event,e.amountMinor,include)}
-    else if(include){if(linked(e)){parts.unknown+=e.amountMinor;debtCash+=e.amountMinor}else consume(e.categoryId,e.amountMinor,true)}
+    if(event){if(include&&['installment','down','statement','paylater'].includes(event.kind))debtCash+=e.amountMinor;allocate(event,e.amountMinor,include)}
+    else if(include){if(linked(e)){parts.unknown+=e.amountMinor;debtCash+=e.amountMinor}else if(e.treatment==='loanProceeds'){/* financing, not consumption */}else consume(e.categoryId,e.amountMinor,true)}
   }
   const schedule=[...events.values()].filter(e=>e.date>=start&&e.date<=end&&!e.cancelled&&!e.coveredBy&&!e.historical&&!e.pendingEntry).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))
-  const obligations={installments:0,statements:0,estimates:0}
+  const obligations={installments:0,statements:0,estimates:0,paylater:0}
   for(const e of events.values()){
     if(e.kind==='installment'||e.kind==='down')obligations.installments=sumMinor([obligations.installments,e.cashRemaining])
     else if(e.kind==='statement')obligations.statements=sumMinor([obligations.statements,e.cashRemaining])
     else if(e.kind==='estimate')obligations.estimates=sumMinor([obligations.estimates,e.cashRemaining])
+    else if(e.kind==='paylater')obligations.paylater=sumMinor([obligations.paylater,e.cashRemaining])
   }
   return {...totals,obligations,net:totals.cashIn-totals.cashOut,financing:totals.cashIn-totals.actualEarned,parts,categories,recurring,debtCash,unrecordedPurchases,consumption:sumMinor([...categories.values()]),schedule}
 }

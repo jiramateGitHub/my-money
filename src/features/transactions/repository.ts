@@ -33,12 +33,12 @@ async function loadEntries(uid:string,constraints:QueryConstraint[],signal?:Abor
   }
 }
 export type EntryChange={id:string;fields:EntryFields;original?:Entry;remove?:boolean}
-export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
+export async function saveEntry(uid:string,change:EntryChange,incomeScenario?:{id:string;revision:number}):Promise<Entry>{
   if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error('ไม่มีการเชื่อมต่ออินเทอร์เน็ต กรุณาลองใหม่เมื่อออนไลน์')
   const fields=transactionFields.parse(change.fields)
   if(fields.planningRelevant!==isPlanningRelevant(fields))throw new Error('ข้อมูลสำหรับแผนไม่สอดคล้องกัน')
   if(!change.remove&&fields.status==='settled'&&fields.date>bangkokToday())throw new Error('วันที่ในอนาคตต้องรอดำเนินการ')
-  if(fields.occurrenceId||fields.planId||fields.statementId||change.original&&linked(change.original))throw new Error('รายการที่เชื่อมแผนต้องจัดการจาก Planning')
+  if(fields.occurrenceId||fields.planId||fields.statementId||fields.originPlanId||fields.treatment==='installmentPurchase'||change.original&&(linked(change.original)||change.original.originPlanId||change.original.treatment==='installmentPurchase'))throw new Error('รายการที่เชื่อมแผนต้องจัดการจากรายการรับจ่าย')
   const db=ownerDb(uid),root='users/'+uid,ref=doc(db,root+'/transactions/'+change.id)
   // Confirmed cycles keep their statement amount immutable. Only load their
   // recorded purchases when a mutation actually touches such a cycle.
@@ -68,6 +68,14 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
   let committedWrites=0
   const result=await runTransaction(db,async tx=>{
     committedWrites=0
+    const scenarioRef=incomeScenario?doc(db,root+'/scenarios/'+incomeScenario.id):null
+    if(incomeScenario&&scenarioRef){
+      const snap=await tx.get(scenarioRef)
+      if(change.remove||change.original||fields.type!=='income'||fields.treatment!=='ordinary'||change.id!=='buy-'+incomeScenario.id||
+         !snap.exists()||snap.data().kind!=='income'||snap.data().convertedId||snap.data().revision!==incomeScenario.revision){
+        throw Error('สถานการณ์ไม่ตรงกับรายรับหรือถูกบันทึกแล้ว กรุณาโหลดใหม่')
+      }
+    }
     const snapshot=await tx.get(ref)
     measure('ledger save',1,1)
     const previous=snapshot.exists()?transactionSchema.parse({...snapshot.data(),id:snapshot.id}):undefined
@@ -115,7 +123,8 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
       if(old.exists())tx.update(guard,{revision:Number(old.data()?.revision??0)+1,updatedAt:serverTimestamp()})
       else tx.set(guard,{schemaVersion:1,occurrenceId:'card-guard:'+key,ownerId:cycle.cardId,originalDueDate:cycle.cardDue,originalAmountMinor:0,amountMinor:null,rescheduledDate:null,finalized:false,cancelled:false,revision:1,createdAt:serverTimestamp(),updatedAt:serverTimestamp()})
     }
-    committedWrites=1+guards.length
+    if(scenarioRef&&incomeScenario)tx.update(scenarioRef,{convertedId:change.id,revision:incomeScenario.revision+1,updatedAt:serverTimestamp()})
+    committedWrites=1+guards.length+(scenarioRef?1:0)
     return next
   })
   measure('ledger save',0,0,committedWrites)

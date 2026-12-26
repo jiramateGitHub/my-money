@@ -52,13 +52,15 @@ function MethodEditor({value,isNew,data,save,onClose}:{value:PaymentMethod;isNew
     const item={...draft}
     if(item.kind==='credit'&&item.card)item.card={...item.card,limitMinor:limit.trim()?parseMinor(limit):null}
     else delete item.card
+    if(item.kind==='paylater')item.paylater={dueDay:item.paylater?.dueDay??25}
+    else delete item.paylater
     await save({key:'methods',value:{...data.methods,items:replace(data.methods.items,item)}})
   }
   return <Editor title={isNew?'เพิ่มวิธีชำระ':'แก้ไขวิธีชำระ'} description="ใช้ระบุช่องทางจ่ายและรอบใบแจ้งยอดบัตร" onClose={onClose} onSave={saveMethod}>
     <div className="form-grid">
       <label className="field full">ชื่อวิธีชำระ<input required maxLength={100} value={draft.name} onChange={e=>patch({name:e.target.value})}/></label>
       <SearchSelect label="ประเภท" searchable={false} value={draft.kind} disabled={!isNew}
-        onChange={value=>{const kind=value as PaymentMethod['kind'];patch({kind,card:kind==='credit'?{limitMinor:null,cutDay:1,payDay:25}:undefined})}}
+        onChange={value=>{const kind=value as PaymentMethod['kind'];patch({kind,card:kind==='credit'?{limitMinor:null,cutDay:1,payDay:25}:undefined,paylater:kind==='paylater'?{dueDay:25}:undefined})}}
         options={methodKinds.map(kind=>({value:kind,label:methodLabels[kind]}))}/>
       <label className="field">ผู้ให้บริการ<input maxLength={100} value={draft.provider} onChange={e=>patch({provider:e.target.value})}/></label>
       <label className="field">ลำดับ<input type="number" min={0} max={9999} value={draft.sortOrder} required onChange={e=>patch({sortOrder:Number(e.target.value)})}/></label>
@@ -67,6 +69,7 @@ function MethodEditor({value,isNew,data,save,onClose}:{value:PaymentMethod;isNew
         <label className="field">วันตัดรอบ<input required type="number" min={1} max={31} value={draft.card.cutDay} onChange={e=>patch({card:{...draft.card!,cutDay:Number(e.target.value)}})}/></label>
         <label className="field">วันครบกำหนด<input required type="number" min={1} max={31} value={draft.card.payDay} onChange={e=>patch({card:{...draft.card!,payDay:Number(e.target.value)}})}/></label>
         <p className="small muted full">ถ้าวันจ่ายอยู่ก่อนหรือเท่ากับวันตัดรอบ จะครบกำหนดในเดือนถัดไป วันที่เกินสิ้นเดือนจะใช้วันสุดท้ายของเดือน</p></>}
+      {draft.kind==='paylater'&&<label className="field">วันครบกำหนดเริ่มต้น<input required type="number" min={1} max={31} value={draft.paylater?.dueDay??25} onChange={e=>patch({paylater:{dueDay:Number(e.target.value)}})}/></label>}
       <label className="checkline full"><input type="checkbox" checked={draft.archived} onChange={e=>patch({archived:e.target.checked})}/>เก็บถาวร</label>
     </div>
   </Editor>
@@ -167,7 +170,7 @@ export function SettingsPage({uid,accountEmail,data,refreshedAt,refresh,refreshi
           </details>)}
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><CreditCard size={20}/></span><div><h2>วิธีชำระและบัตร</h2><p className="small muted">{activeMethods.length} วิธีที่ใช้งาน</p></div></div><button type="button" className="button compact" disabled={refreshing} onClick={()=>setEdit({kind:'method',value:emptyMethod(data.methods.items),isNew:true})}><Plus size={17}/>เพิ่ม</button></div>
-          <div className="master-list">{ordered(data.methods.items.filter(m=>showArchived||!m.archived)).map(method=><div className="master-row" key={method.id}><span className="category-icon" style={{background:method.color+'1a',color:method.color}}>{method.kind==='credit'?<CreditCard size={19}/>:<Wallet size={19}/>}</span><div className="master-name"><strong>{method.name}</strong><p className="small muted">{methodLabels[method.kind]}{method.provider?' · '+method.provider:''}{method.card?' · ตัด '+method.card.cutDay+' / จ่าย '+method.card.payDay:''}</p>{method.archived&&<span className="tag">เก็บถาวร</span>}</div><button className="icon-button" type="button" aria-label={'แก้ไข '+method.name} onClick={()=>setEdit({kind:'method',value:method,isNew:false})} disabled={refreshing}><Pencil size={17}/></button></div>)}</div>
+          <div className="master-list">{ordered(data.methods.items.filter(m=>showArchived||!m.archived)).map(method=><div className="master-row" key={method.id}><span className="category-icon" style={{background:method.color+'1a',color:method.color}}>{method.kind==='credit'?<CreditCard size={19}/>:<Wallet size={19}/>}</span><div className="master-name"><strong>{method.name}</strong><p className="small muted">{methodLabels[method.kind]}{method.provider?' · '+method.provider:''}{method.card?' · ตัด '+method.card.cutDay+' / จ่าย '+method.card.payDay:''}{method.paylater?' · ครบกำหนดวันที่ '+method.paylater.dueDay:''}</p>{method.archived&&<span className="tag">เก็บถาวร</span>}</div><button className="icon-button" type="button" aria-label={'แก้ไข '+method.name} onClick={()=>setEdit({kind:'method',value:method,isNew:false})} disabled={refreshing}><Pencil size={17}/></button></div>)}</div>
           {activeMethods.length===0&&<p className="small muted">ยังไม่มีวิธีชำระที่ใช้งาน</p>}
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><MapPin size={20}/></span><div><h2>ทริป</h2><p className="small muted">{data.trips.items.filter(t=>!t.archived).length} ทริปที่ใช้งาน</p></div></div><button type="button" className="button compact" disabled={refreshing} onClick={()=>setEdit({kind:'trip',value:{id:crypto.randomUUID(),name:'',startDate:null,archived:false}})}><Plus size={17}/>เพิ่ม</button></div><p className="small muted">เลือกทริปได้เมื่อบันทึกรายจ่าย ไม่บังคับ</p><details className="master-group trip-master-list"><summary><span>รายการทริป</span><span className="small muted">{data.trips.items.filter(t=>showArchived||!t.archived).length} ทริป</span><ChevronDown size={17}/></summary><div className="master-list">{data.trips.items.filter(t=>showArchived||!t.archived).map(t=><div className="master-row" key={t.id}><div className="master-name"><strong>{tripLabel(t)}</strong></div><button type="button" className="icon-button" disabled={refreshing} aria-label={'แก้ไข '+tripLabel(t)} onClick={()=>setEdit({kind:'trip',value:t})}><Pencil size={17}/></button></div>)}</div>{!data.trips.items.some(t=>showArchived||!t.archived)&&<p className="small muted">ไม่มีทริปที่แสดง</p>}</details></section>

@@ -12,7 +12,7 @@ const source:SourceRow={row:9,sourceId:'test-1',date:'10/12/2569',title:'QA_TEST
 function row(id='one',changes:Partial<Entry>={}):Entry{
  return {...auditNew(),...makeFields({type:'expense',title:'QA_TEST',date:'2026-12-09',amountMinor:100,categoryId:'food',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',note:''},ws,undefined,today),id,deletedAt:null,...changes}
 }
-function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup',schemaVersion:1,exportedAt:'2026-12-10T00:00:00.000Z',workspace:ws,planning:{...emptyPlanning(),financeHistory:[]},transactions}}
+function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup',schemaVersion:1,exportedAt:'2026-12-10T00:00:00.000Z',workspace:ws,planning:{...emptyPlanning(),financeHistory:[],paylaterBills:[]},transactions,scenarios:[]}}
 const csv='\uFEFFtitle\r\nnotes\r\nวันที่,รายการ,หมวดหมู่,สถานะ,จำนวนเงิน,transactionIds,หมายเหตุ\r\n10/12/2569,"QA, meal",อาหาร,จ่ายแล้ว,"1,250.50",test-1,"line 1\nline ""2"""'
 describe('private Excel CSV import',()=>{
  it('parses BOM, metadata, quotes, embedded line breaks and header',()=>{const [r]=tripRows(csv);expect(r.title).toBe('QA, meal');expect(r.note).toBe('line 1\nline "2"');expect(r.sourceId).toBe('test-1')})
@@ -32,6 +32,7 @@ describe('backup / non-destructive restore',()=>{
  it('rejects conflicting and extraneous target documents',()=>{const e=row();expect(()=>restorePreview(backup([e]),backup([{...e,amountMinor:2}]))).toThrow();expect(()=>restorePreview(backup(),backup([e]))).toThrow()})
  it('allows changed config only on pristine bootstrap',()=>{const b=backup();b.workspace={...ws,finance:{...ws.finance,salaryMinor:1000}};expect(restorePreview(b,backup()).map(r=>r.path)).toEqual(['configs/finance']);expect(()=>restorePreview(b,backup([row()]))).toThrow()})
  it('does not include duplicate planning entries in serialized backup',()=>{const b=backup();b.planning.entries=[row()];expect(JSON.parse(serializeBackup(b)).planning).not.toHaveProperty('entries');expect(backupRows(b).length).toBe(6)})
+ it('reads legacy backups without Pay Later bills or scenarios',()=>{const text=serializeBackup(backup([row()]));const raw=JSON.parse(text);delete raw.planning.paylaterBills;delete raw.scenarios;const parsed=parseBackup(JSON.stringify(raw));expect(parsed.planning.paylaterBills??[]).toEqual([]);expect(parsed.scenarios??[]).toEqual([])})
 })
 describe('prepared expense import',()=>{
  it('suggests only existing active matching expense categories',()=>{

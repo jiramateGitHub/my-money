@@ -15,9 +15,10 @@ export const transactionFields = z.object({
   date:isoDate, month, title:z.string().trim().min(1,'กรุณาระบุชื่อรายการ').max(120),
   type:z.enum(['income','expense']), amountMinor:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   status:z.enum(['settled','pending']), categoryId:id, subcategoryId:id.nullable(), paymentMethodId:id.nullable(),
-  treatment:z.enum(['ordinary','cardPurchase','loanProceeds']), cardId:id.nullable(), billingMonth:month.nullable(), cardDue:isoDate.nullable(),
+  treatment:z.enum(['ordinary','cardPurchase','loanProceeds','installmentPurchase']), cardId:id.nullable(), billingMonth:month.nullable(), cardDue:isoDate.nullable(),
   replacesIncome:z.enum(['salary','extra']).optional(),
   occurrenceId:reference.nullable(),planId:id.nullable(),statementId:reference.nullable(),
+  originPlanId:id.nullable().optional(),
   tripId:id.nullable().optional(),planningRelevant:z.boolean(),note:z.string().trim().max(1000),importKey:z.string().nullable(),
 }).superRefine((entry,ctx)=>{
   const fail=(message:string)=>ctx.addIssue({code:'custom',message})
@@ -28,6 +29,8 @@ export const transactionFields = z.object({
     if(entry.type!=='expense'||entry.status!=='settled'||!entry.cardId||!entry.billingMonth||!entry.cardDue||entry.paymentMethodId!==entry.cardId||entry.occurrenceId||entry.planId||entry.statementId)fail('ข้อมูลการซื้อผ่านบัตรไม่ถูกต้อง')
   }else if(entry.cardId||entry.billingMonth||entry.cardDue)fail('ข้อมูลรอบบัตรใช้กับรายการซื้อผ่านบัตรเท่านั้น')
   if(entry.treatment==='loanProceeds'&&(entry.type!=='income'||entry.status!=='settled'))fail('เงินกู้ที่ได้รับต้องเป็นรายรับจริง')
+  if(entry.treatment==='installmentPurchase'&&(entry.type!=='expense'||entry.status!=='settled'||!entry.originPlanId||entry.occurrenceId||entry.planId||entry.statementId))fail('ข้อมูลการซื้อแบบผ่อนไม่ถูกต้อง')
+  if(entry.originPlanId&&(entry.occurrenceId||entry.planId||entry.statementId))fail('รายการต้นทางต้องไม่ใช่รายการชำระที่เชื่อมแผน')
 })
 export const transactionSchema = transactionFields.safeExtend({
   id, schemaVersion:z.literal(1), revision:z.number().int().positive(),
@@ -37,8 +40,11 @@ export type EntryFields=z.infer<typeof transactionFields>
 export type Entry=z.infer<typeof transactionSchema>
 export type EntryDraft={type:Entry['type'];title:string;date:string;amountMinor:number;categoryId:string;subcategoryId:string|null;paymentMethodId:string|null;status:Entry['status'];treatment:Entry['treatment'];note:string;tripId?:string|null}
 export const normalizeTitle=(value:string)=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('th-TH')
-export const isPlanningRelevant=(entry:Pick<EntryFields,'status'|'occurrenceId'|'treatment'|'replacesIncome'>)=>!!entry.replacesIncome||entry.status==='pending'||!!entry.occurrenceId||entry.treatment==='cardPurchase'
-export const linked=(entry:Entry)=>Boolean(entry.occurrenceId||entry.planId||entry.statementId)
+export const isPlanningRelevant=(entry:Pick<EntryFields,'status'|'occurrenceId'|'treatment'|'replacesIncome'|'originPlanId'>)=>!!entry.replacesIncome||entry.status==='pending'||!!entry.occurrenceId||entry.treatment==='cardPurchase'||entry.treatment==='installmentPurchase'||!!entry.originPlanId
+export const linked=(entry:Pick<Entry,'occurrenceId'|'planId'|'statementId'>)=>Boolean(entry.occurrenceId||entry.planId||entry.statementId)
+export const originated=(entry:Pick<EntryFields,'originPlanId'|'treatment'>)=>Boolean(entry.originPlanId)||entry.treatment==='installmentPurchase'
+export const cashOutflow=(entry:Pick<EntryFields,'type'|'treatment'>)=>entry.type==='expense'&&entry.treatment!=='cardPurchase'&&entry.treatment!=='installmentPurchase'
+export const consumptionPurchase=(entry:Pick<EntryFields,'type'|'treatment'|'occurrenceId'|'planId'|'statementId'>)=>entry.type==='expense'&&!linked(entry)&&(entry.treatment==='ordinary'||entry.treatment==='cardPurchase'||entry.treatment==='installmentPurchase')
 export const sortEntries=(entries:Entry[])=>[...entries].sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt.toMillis()-a.createdAt.toMillis()||b.id.localeCompare(a.id))
 export function cardCycle(date:string,card:{cutDay:number;payDay:number}){
   const month=date.slice(0,7)
@@ -60,9 +66,10 @@ export function makeFields(draft:EntryDraft,workspace:Workspace,original?:Entry,
   const cycle=draft.treatment==='cardPurchase'&&method?.card?
     (original?.cardId===method.id&&original.date===draft.date&&original.billingMonth&&original.cardDue?
       {billingMonth:original.billingMonth,cardDue:original.cardDue}:cardCycle(draft.date,method.card)):null
+  if(draft.treatment==='installmentPurchase')throw new Error('รายการผ่อนต้องบันทึกผ่านแบบฟอร์มผ่อนสินค้า')
   const fields:EntryFields={...draft,tripId:draft.type==='expense'?draft.tripId??null:null,month:draft.date.slice(0,7),cardId:cycle?method!.id:null,
-    billingMonth:cycle?.billingMonth??null,cardDue:cycle?.cardDue??null,occurrenceId:null,planId:null,statementId:null,
-    planningRelevant:isPlanningRelevant({...draft,occurrenceId:null}),importKey:original?.importKey??null}
+    billingMonth:cycle?.billingMonth??null,cardDue:cycle?.cardDue??null,occurrenceId:null,planId:null,statementId:null,originPlanId:original?.originPlanId??null,
+    planningRelevant:isPlanningRelevant({...draft,occurrenceId:null,originPlanId:original?.originPlanId??null}),importKey:original?.importKey??null}
   if(original?.replacesIncome){
     if(fields.month!==original.month)throw Error('รายการแทนประมาณการต้องอยู่ในเดือนเดิม')
     fields.replacesIncome=original.replacesIncome
@@ -107,8 +114,9 @@ export function cashTotals(entries:Entry[],today=bangkokToday()){
   return {
     actualEarned:sumMinor(actual.filter(e=>e.type==='income'&&e.treatment!=='loanProceeds').map(e=>e.amountMinor)),
     cashIn:sumMinor(actual.filter(e=>e.type==='income').map(e=>e.amountMinor)),
-    cashOut:sumMinor(actual.filter(e=>e.type==='expense'&&e.treatment!=='cardPurchase').map(e=>e.amountMinor)),
+    cashOut:sumMinor(actual.filter(cashOutflow).map(e=>e.amountMinor)),
     cardPurchases:sumMinor(actual.filter(e=>e.treatment==='cardPurchase').map(e=>e.amountMinor)),
+    installmentPurchases:sumMinor(actual.filter(e=>e.treatment==='installmentPurchase').map(e=>e.amountMinor)),
     pendingIncome:sumMinor(entries.filter(e=>!e.deletedAt&&e.status==='pending'&&e.type==='income').map(e=>e.amountMinor)),
     pendingExpense:sumMinor(entries.filter(e=>!e.deletedAt&&e.status==='pending'&&e.type==='expense').map(e=>e.amountMinor)),
   }
@@ -136,7 +144,7 @@ export function csvText(entries:Entry[],workspace:Workspace){
   const lines=[['วันที่ (ค.ศ.)','รายการ','ประเภท','หมวดหมู่','หมวดหมู่ย่อย','จำนวนเงิน (บาท)','สถานะ','วิธีชำระ','หมายเหตุ','ลักษณะกระแสเงินสด','รหัสแผน','บัตรเครดิต','วันครบกำหนดบัตร','tripId','ชื่อทริป']]
   for(const e of entries){
     const cat=workspace.categories.items.find(c=>c.id===e.categoryId),method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
-    lines.push([e.date,e.title,e.type==='income'?'รายรับ':'รายจ่าย',cat?.name??e.categoryId,cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',minorInput(e.amountMinor),e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',method?.name??'',e.note,e.treatment,e.occurrenceId??'',e.cardId?method?.name??e.cardId:'',e.cardDue??'',e.tripId??'',workspace.trips.items.find(t=>t.id===e.tripId)?.name??''])
+    lines.push([e.date,e.title,e.type==='income'?'รายรับ':'รายจ่าย',cat?.name??e.categoryId,cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',minorInput(e.amountMinor),e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',method?.name??'',e.note,e.treatment,e.occurrenceId??e.originPlanId??'',e.cardId?method?.name??e.cardId:'',e.cardDue??'',e.tripId??'',workspace.trips.items.find(t=>t.id===e.tripId)?.name??''])
   }
   return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n')
 }

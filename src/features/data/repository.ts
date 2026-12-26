@@ -5,7 +5,7 @@ import { measure } from '../../lib/queryMetrics'
 import { parseWorkspace,seedWorkspace,financeSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
 import { transactionSchema } from '../transactions/domain'
-import { planSchema,statementSchema,adjustmentSchema } from '../planning/domain'
+import { planSchema,statementSchema,adjustmentSchema,paylaterBillSchema,scenarioSchema } from '../planning/domain'
 import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport,withImportedTrips } from './domain'
 import type { Backup,DocumentRow,ImportRow } from './domain'
 const root=(uid:string,path:string)=>'users/'+uid+(path?'/'+path:'')
@@ -19,9 +19,9 @@ export async function readBackup(uid:string):Promise<Backup>{
  const docs=await Promise.all(keys.map(k=>getDocFromServer(doc(db,root(uid,workspacePaths[k])))))
  measure('backup workspace',keys.length,keys.length)
  const workspace=parseWorkspace(Object.fromEntries(keys.map((k,i)=>[k,docs[i].data()])) as Record<WorkspaceKey,unknown>)
- const [transactions,plans,statements,adjustments,history]=await Promise.all(groups.map(g=>all(uid,g)))
+ const [transactions,plans,statements,adjustments,history,paylaterBills,scenarios]=await Promise.all(groups.map(g=>all(uid,g)))
  const entries=transactions.map(s=>transactionSchema.parse({...s.data(),id:s.id}))
- const b:Backup={format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,transactions:entries,planning:{plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),financeHistory:history.map(s=>financeSchema.parse(s.data())),entries:entries.filter(e=>e.planningRelevant&&!e.deletedAt)}}
+ const b:Backup={format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,transactions:entries,planning:{plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),financeHistory:history.map(s=>financeSchema.parse(s.data())),entries:entries.filter(e=>e.planningRelevant&&!e.deletedAt),paylaterBills:paylaterBills.map(s=>paylaterBillSchema.parse({...s.data(),id:s.id}))},scenarios:scenarios.map(s=>scenarioSchema.parse({...s.data(),id:s.id}))}
  validateBackup(b);return b
 }
 const equal=(a:unknown,b:unknown)=>canonical(a)===canonical(b)
