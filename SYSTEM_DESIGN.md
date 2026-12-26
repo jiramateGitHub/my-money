@@ -555,7 +555,9 @@ Create only folders actually used. Feature page/components/hooks/repository/sche
 
 ### 11.1 Tokens
 
-Prototype v0.6 theme: primary #4B47C7, dark #39339D, sidebar #20204A, text #202344, positive #076C50, expense #A8274B, surface #FFFFFF, border #E4E7F3, soft indigo #F3F0FF. Shared CSS variables. Noto Sans Thai. Hierarchy page/section/body/secondary. Card radius16px, control11px; desktop gap16/pad18; mobile gap11/pad12; input min46px; touch action min44px. Verify contrast and use labels not color alone
+Blue theme (2026-12-26). Shared CSS variables in `src/index.css` use primary #1561C9, dark #11458D, sidebar #102B50, text #142B49, canvas #F3F7FD, surface #FFFFFF, border #DCE6F3, control border #7287A3, soft blue #E5F1FF and sky #B8E6FF. Income and success use #067456, expense and error use #B03B42, pending uses #784800. Preserve category and payment method colors from data. Noto Sans Thai. Hierarchy page/section/body/secondary. Card radius16px, control11px; desktop gap16/pad18; mobile gap11/pad12; input min46px; touch action min44px. Verify contrast and use labels not color alone
+
+Theme QA (2026-12-26). Lint, typecheck, 143/143 tests and production build passed. Chromium rendered all six routes and the entry dialog with synthetic data at 320, 390, 768, 901 and 1366px without document overflow. Checked the date picker, searchable select and entry type hover at 390 and 1366px, plus the production preview login screen. No live account access, Firebase usage measurement or deployment.
 
 ### 11.2 Layout & navigation
 
