@@ -2,6 +2,31 @@ import { test, expect } from '@playwright/test'
 
 const widths=[360,390,768,1024,1440]
 
+test('expense and installment controls use the dialog width and keep dates aligned',async({page})=>{
+  await page.goto('/e2e/harness.html?view=expense')
+  await page.getByRole('button',{name:'บัตรเครดิต'}).click()
+  for(const mode of ['ผ่อนสินค้า','ถอนเงินผ่อน']){
+    await page.getByRole('button',{name:mode,exact:true}).click()
+    const form=page.locator('.origin-form')
+    await expect(form).toBeVisible()
+    await page.evaluate(()=>document.fonts.ready)
+    for(const width of [320,360,390,480,601,768,1024,1440]){
+      await page.setViewportSize({width,height:800})
+      const layout=await form.evaluate(el=>{
+        const amount=el.querySelector('input[inputmode=decimal]')!.getBoundingClientRect()
+        const date=el.querySelector('.date-field .select-trigger')!.getBoundingClientRect()
+        const body=el.closest('.editor-body')!
+        return {gap:el.parentElement!.clientWidth-el.clientWidth,overflow:body.scrollWidth-body.clientWidth,
+          height:date.height-amount.height,offset:date.top-amount.top}
+      })
+      expect(layout.gap).toBeLessThanOrEqual(1)
+      expect(layout.overflow).toBeLessThanOrEqual(1)
+      expect(Math.abs(layout.height)).toBeLessThanOrEqual(1)
+      if(width>=360)expect(Math.abs(layout.offset)).toBeLessThanOrEqual(1)
+    }
+  }
+})
+
 for(const width of widths){
   test(`isolated finance views have no overflow at ${width}px`, async({page})=>{
     await page.setViewportSize({width,height:900})

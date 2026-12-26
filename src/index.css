@@ -1066,7 +1066,20 @@ strong { font-weight:650; }
 /* Unified entry, Pay Later, dashboard */
 .dashboard-quick { margin:0 0 var(--page-gap); }
 .paylater-editor,.origin-form,.preview-box { display:grid;gap:10px;min-width:0; }
-.paylater-head,.paylater-row { display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.2fr);gap:8px;align-items:end; }
+.editor:has(.paylater-editor) .monthly-total { display:grid;gap:2px;min-width:0; }
+.entry-form > .date-field + .select-field + .select-field:not(:has(+ .select-field)),
+.form-grid > .origin-form { grid-column:1 / -1; }
+.origin-form,.paylater-editor > .form-grid { align-items:end; }
+.origin-form > .checkline { min-height:var(--input-height);align-items:center; }
+.entry-form > .period-presets { display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr); }
+.entry-form > .period-presets .button { min-width:0; }
+.paylater-row {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.25fr) minmax(0,1.4fr);
+  gap:10px;align-items:center;
+}
+.paylater-row > span { text-align:right;font-variant-numeric:tabular-nums; }
+.paylater-row > span small {display:block;color:var(--muted);font-size:var(--caption); }
+.paylater-row > .field { align-self:end; }
 .paylater-row { padding:10px 0;border-top:1px solid var(--line); }
 .paylater-row.edited,.paylater-row.new { background:var(--surface-tint); }
 .paylater-row.paid { opacity:.92; }
@@ -1074,7 +1087,17 @@ strong { font-weight:650; }
 .preview-box { padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface-tint); }
 .editor:has(.paylater-editor),.editor:has(.origin-form) { --editor-width:780px; }
 @media(max-width:700px) {
-  .paylater-head { display:none; }
-  .paylater-row { grid-template-columns:minmax(0,1fr); }
+  .paylater-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .dashboard-quick .button,.heading-actions .button { flex:1 1 auto; }
+}
+@media(max-width:480px) {
+  .editor :is(.entry-form,.origin-form,.paylater-editor) .select-trigger { padding-inline:8px;gap:4px;font-size:14px; }
+  .entry-form > .period-presets .button { font-size:13px;line-height:1.35;padding:5px 2px; }
+
+}
+@media(min-width:360px) and (max-width:380px) {
+  .editor :is(.entry-form,.origin-form,.paylater-editor > .form-grid) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:359px) {
+  .paylater-row > .field { grid-column:1/-1; }
 }

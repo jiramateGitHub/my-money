@@ -114,7 +114,6 @@ export function PayLaterEditor({workspace,data,methodId,conversion,onClose,save}
         <p className="small muted">ยอดที่กรอกคือยอดบิลเต็ม ไม่ใช่ยอดคงเหลือ · ช่องว่างจะไม่ลบยอดเดิม</p>
         {warning&&<p className="error-text" role="alert">{warning}</p>}
         <label className="checkline"><input type="checkbox" checked={showPaid} onChange={e=>setShowPaid(e.target.checked)}/>แสดงเดือนที่ชำระครบแล้ว</label>
-        <div className="paylater-head" aria-hidden="true"><span>เดือน</span><span>ยอดเดิม</span><span>ยอดล่าสุด</span></div>
         {visible.map((row,position)=>{
           const i=rows.findIndex(r=>r.month===row.month)
           const value=parsePayLaterAmount(row.amount)
@@ -122,8 +121,8 @@ export function PayLaterEditor({workspace,data,methodId,conversion,onClose,save}
           const paidState=row.paid&&row.remaining===0?'paid':row.paid?'partial':''
           const overdue=row.dueDate<bangkokToday()&&row.remaining>0
           return <div className={'paylater-row '+state+(paidState?' '+paidState:'')} key={row.month}>
-            <div><strong>{monthLabel(row.month)}</strong><p className="small muted">{state==='new'?'เดือนใหม่':state==='edited'?'แก้ไขแล้ว':state==='omitted'?'คงยอดเดิม':row.original===null?'ยังไม่มียอด':'ยอดเดิม'}{paidState==='paid'?' · ชำระครบ':paidState==='partial'?' · จ่ายบางส่วน':''}{overdue?' · เกินกำหนด':''}{row.amount.trim()==='0'||row.amount.trim()==='0.00'?' · ศูนย์โดยตั้งใจ':''}</p></div>
-            <span>{row.original===null?'—':money(row.original)}</span>
+            <div><strong>{monthLabel(row.month)}</strong><p className="small muted">{state==='new'?'เดือนใหม่':state==='edited'?'แก้ไขแล้ว':state==='omitted'?'คงยอดเดิม':row.original===null?'ยังไม่มียอด':''}{paidState==='paid'?' · ชำระครบ':paidState==='partial'?' · จ่ายบางส่วน':''}{overdue?' · เกินกำหนด':''}{row.amount.trim()==='0'||row.amount.trim()==='0.00'?' · ศูนย์โดยตั้งใจ':''}</p></div>
+            <span><small>ยอดเดิม</small>{row.original===null?'—':money(row.original)}</span>
             <label className="field">ยอดบิลเต็ม (บาท)<input ref={el=>{if(el)inputs.current.set(row.month,el);else inputs.current.delete(row.month)}} inputMode="decimal" value={row.amount} aria-label={'ยอดบิล '+monthLabel(row.month)} onChange={e=>patch(row.month,{amount:e.target.value})} onPaste={e=>{e.preventDefault();paste(i,e.clipboardData.getData('text'))}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();inputs.current.get(visible[position+1]?.month)?.focus()}}}/></label>
             <DatePicker label="ครบกำหนด" value={row.dueDate} min={row.month+'-01'} max={dateAt(shiftMonth(row.month,1),31)} onChange={dueDate=>patch(row.month,{dueDate})}/>
             {row.paid>0&&<p className="small muted full">จ่ายแล้ว {money(row.paid)} · คงเหลือ {money(Math.max(0,(typeof value==='number'?value:row.original??0)-row.paid))}</p>}
