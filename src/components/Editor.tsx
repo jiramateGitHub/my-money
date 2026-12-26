@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { dataError } from '../lib/errors'
 
-export function Editor({title,description,children,onClose,onSave,saveLabel='บันทึก'}:{title:string;description?:string;children:ReactNode;onClose:()=>void;onSave:()=>Promise<void>;saveLabel?:string}){
+export function Editor({title,description,children,onClose,onSave,summary,saveLabel='บันทึก'}:{title:string;description?:string;children:ReactNode;onClose:()=>void;onSave:()=>Promise<void>;summary?:ReactNode;saveLabel?:string}){
   const dialog=useRef<HTMLDialogElement>(null)
   const titleId=useId()
   const lock=useRef(false)
@@ -30,7 +30,7 @@ export function Editor({title,description,children,onClose,onSave,saveLabel='บ
     <form onSubmit={submit} onInvalid={event=>{if(event.target instanceof HTMLElement){const details=event.target.closest('details');if(details)details.open=true}}}>
       <header className="editor-header"><div><h2 id={titleId}>{title}</h2>{description&&<p className="muted">{description}</p>}</div><button className="icon-button" type="button" aria-label="ปิด" disabled={busy} onClick={onClose}><X size={21}/></button></header>
       <div className="editor-body"><fieldset disabled={busy}>{children}</fieldset>{error&&<p ref={errorRef} tabIndex={-1} className="error-text" role="alert">{error}</p>}</div>
-      <footer className="editor-footer"><button type="button" className="button" onClick={onClose} disabled={busy}>ยกเลิก</button><button className="button primary" type="submit" aria-busy={busy} disabled={busy}>{busy?'กำลังบันทึก…':saveLabel}</button></footer>
+      <footer className="editor-footer">{summary}<button type="button" className="button" onClick={onClose} disabled={busy}>ยกเลิก</button><button className="button primary" type="submit" aria-busy={busy} disabled={busy}>{busy?'กำลังบันทึก…':saveLabel}</button></footer>
     </form>
   </dialog>
 }

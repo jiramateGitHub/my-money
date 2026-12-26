@@ -1023,3 +1023,42 @@ strong { font-weight:650; }
   @keyframes appear { from { opacity:0;translate:0 8px; } }
   @keyframes fade { from { opacity:0; } }
 }
+
+/* Monthly income */
+.editor:has(.monthly-income) { --editor-width:780px; }
+.monthly-income,.monthly-grid,.monthly-list { display:grid;gap:12px;grid-template-columns:minmax(0,1fr); }
+.monthly-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+:is(.entry-form,.monthly-income) .period-presets button { flex:1; }
+.monthly-head { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap; }
+.monthly-list { gap:0; }
+.monthly-row { display:grid;grid-template-columns:1fr 1.15fr 1.4fr auto;align-items:end;gap:10px;padding:10px 0;border-top:1px solid var(--line); }
+.monthly-row .checkline { font-weight:650;color:var(--primary-dark); }
+.monthly-row .checkline:has(:not(:checked)) { color:var(--muted); }
+.monthly-row .button { min-width:76px; }
+.monthly-amount { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px; }
+.monthly-total { margin-right:auto;background:var(--soft);color:var(--primary-dark);padding:10px 14px;border-radius:12px;overflow-wrap:anywhere;font-size:var(--label); }
+.monthly-total strong { font-size:1.1rem; }
+@media(max-width:700px) {
+  .monthly-row { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:6px; }
+  .monthly-row .button { grid-column:2;grid-row:1;justify-self:end; }
+  .monthly-row .checkline { grid-column:1; }
+  .monthly-grid { gap:10px 6px; }
+  .monthly-income .select-trigger { padding-inline:8px;gap:4px; }
+  .monthly-income .field input:not([type=checkbox]) { padding-inline:7px; }
+  .monthly-row .date-field { grid-column:1; }
+  .monthly-row .field { font-size:var(--caption); }
+  .monthly-income .select-trigger { font-size:var(--label); }
+  .monthly-total { padding:8px; }
+}
+@media(max-width:359px) {
+  .monthly-income .period-presets + .monthly-grid { grid-template-columns:minmax(0,1fr); }
+  .monthly-row .select-trigger svg { display:none; }
+}
+@media(min-width:761px) {
+  .monthly-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:700px) {
+  .monthly-total { flex:1 0 100%; }
+  .editor-footer:has(.monthly-total) { gap:6px;padding-top:6px; }
+}
+@media(max-height:540px) { .monthly-total { padding-block:2px; } }

@@ -76,6 +76,9 @@ export function buildOccurrences(data:PlanningData,ws:Workspace,today=bangkokTod
   through=[through,...data.statements.map(s=>s.dueDate.slice(0,7)),...data.adjustments.map(a=>a.originalDueDate.slice(0,7)),...data.entries.filter(e=>e.occurrenceId).map(e=>e.date.slice(0,7))].sort().at(-1)!
   const all=new Map<string,Occurrence>(), adjustments=new Map(data.adjustments.map(a=>[a.occurrenceId,a]))
   const entries=activeEntries(data)
+  // Only an explicit replacement suppresses a recurring assumption. Pending entries
+  // still produce their own occurrence, settled entries flow through cashTotals.
+  const replaced=new Set(entries.filter(e=>e.replacesIncome).map(e=>e.replacesIncome+':'+e.month))
   const payments=new Map<string,Entry[]>()
   for(const e of entries){if(e.occurrenceId&&e.status==='settled'&&e.date<=today){const list=payments.get(e.occurrenceId)??[];list.push(e);payments.set(e.occurrenceId,list)}}
   type Seed=Pick<Occurrence,'id'|'kind'|'name'|'date'|'amount'|'categoryId'> & Partial<Occurrence>
@@ -109,6 +112,7 @@ export function buildOccurrences(data:PlanningData,ws:Workspace,today=bangkokTod
     const finance=financeAt(ws.finance,history,m)
     if(!finance)continue
     for(const [role,name,amount,day,categoryId] of [['salary','เงินเดือนตามแผน',finance.salaryMinor,finance.salaryDay,finance.salaryCategoryId],['extra','รายได้ประจำอื่น',finance.extraMinor,finance.extraDay,finance.extraCategoryId]] as const){
+      if(replaced.has(role+':'+m))continue
       if(amount||payments.has(role+':'+m)||adjustments.has(role+':'+m))add({id:role+':'+m,kind:'income',name,type:'income',date:dateAt(m,day),amount,categoryId})
     }
     const other=ws.categories.items.find(c=>c.purpose==='other'&&!c.archived)
@@ -116,7 +120,7 @@ export function buildOccurrences(data:PlanningData,ws:Workspace,today=bangkokTod
     for(const a of finance.additions.filter(a=>a.date.startsWith(m)))add({id:'bonus:'+a.id,kind:'income',name:a.name,type:'income',date:a.date,amount:a.amountMinor,categoryId:a.categoryId})
   }
   // Preserve finalized/linked virtual assumptions after settings change.
-  for(const a of data.adjustments){if(!all.has(a.occurrenceId)&&!a.ownerId&&!a.occurrenceId.startsWith('card-guard:')){
+  for(const a of data.adjustments){if(!replaced.has(a.occurrenceId)&&!all.has(a.occurrenceId)&&!a.ownerId&&!a.occurrenceId.startsWith('card-guard:')){
     const entry=payments.get(a.occurrenceId)?.[0]
     const meta=a.virtual??(entry?{type:entry.type,name:entry.title,categoryId:entry.categoryId}:undefined)
     if(meta)add({id:a.occurrenceId,kind:meta.type==='income'?'income':'other',type:meta.type,name:meta.name,date:a.originalDueDate,amount:a.originalAmountMinor,categoryId:meta.categoryId})
@@ -179,7 +183,7 @@ export function stateLabel(e:Occurrence,today=bangkokToday()){
   return e.cancelled?'ยกเลิก':!e.remaining?'ครบแล้ว':e.coveredBy?'รวมในใบแจ้งยอด':e.paid?'จ่ายบางส่วน':e.date<today&&e.type==='expense'?'เกินกำหนด':'รอชำระ'
 }
 export function matchingEntries(event:Occurrence,entries:Entry[]){
-  return entries.filter(e=>!e.deletedAt&&!linked(e)&&e.type===event.type&&e.treatment==='ordinary'&&e.categoryId===event.categoryId&&e.id!==event.pendingEntry?.id).sort((a,b)=>Number(normalizeTitle(b.title)===normalizeTitle(event.name))-Number(normalizeTitle(a.title)===normalizeTitle(event.name))||Math.abs(a.amountMinor-event.remaining)-Math.abs(b.amountMinor-event.remaining))
+  return entries.filter(e=>!e.deletedAt&&!linked(e)&&!e.replacesIncome&&e.type===event.type&&e.treatment==='ordinary'&&e.categoryId===event.categoryId&&e.id!==event.pendingEntry?.id).sort((a,b)=>Number(normalizeTitle(b.title)===normalizeTitle(event.name))-Number(normalizeTitle(a.title)===normalizeTitle(event.name))||Math.abs(a.amountMinor-event.remaining)-Math.abs(b.amountMinor-event.remaining))
 }
 export function mergeEntries(...groups:Entry[][]):Entry[]{
   const rows=new Map<string,Entry>()

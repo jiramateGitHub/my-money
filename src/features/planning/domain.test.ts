@@ -82,3 +82,30 @@ describe('effective settings and plan state',()=>{
    expect(events(c.data).get(s.id)?.remaining).toBe(60000)
  })
 })
+
+describe('explicit monthly income replacement',()=>{
+ const finance={...ws.finance,salaryMinor:4000000,extraMinor:50000}
+ const workspace={...ws,finance}
+ const salary:Entry={...row({type:'income',categoryId:'salary',amountMinor:3500000}),replacesIncome:'salary',planningRelevant:true}
+ function preview(entries:Entry[]){
+   const data={...emptyPlanning(),entries}
+   return forecastPreview(buildOccurrences(data,workspace,today,'2027-01'),entries,finance,today,2)
+ }
+ it('uses the exact actual amount even below plan and leaves other months and roles alone',()=>{
+   const [dec,jan]=preview([salary])
+   expect(dec.income).toBe(3550000)
+   expect(dec.expectedIncome).toBe(50000)
+   expect(jan.income).toBe(4050000)
+   expect(preview([{...salary,amountMinor:5100000}])[0].income).toBe(5150000)
+   expect(preview([{...salary,deletedAt:Timestamp.now(),planningRelevant:false}])[0].income).toBe(4050000)
+ })
+ it('counts pending once, then retains the replacement when received via planning',()=>{
+   const pending:Entry={...salary,status:'pending'}
+   expect(preview([pending])[0]).toMatchObject({income:3550000,actualIncome:0})
+   const result=preparePlanning({...emptyPlanning(),entries:[pending]},workspace,pay('pending:entry',3500000),today)
+   expect(preview(result.data.entries)[0]).toMatchObject({income:3550000,actualIncome:3500000})
+ })
+ it('does not infer a replacement from the category or amount',()=>{
+   expect(preview([{...salary,replacesIncome:undefined,planningRelevant:false}])[0].income).toBe(7550000)
+ })
+})

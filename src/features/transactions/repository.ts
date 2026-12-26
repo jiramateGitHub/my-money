@@ -1,10 +1,11 @@
+import type { Workspace } from '../settings/schema'
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where } from 'firebase/firestore'
-import type { QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
+import type { Transaction, Firestore, QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
 import { measure } from '../../lib/queryMetrics'
 import { ownerDb } from '../../lib/firestore'
 import { tripsSchema } from '../settings/schema'
 import { bangkokToday } from '../../lib/dates'
-import { linked, isPlanningRelevant, transactionFields, transactionSchema, sumMinor } from './domain'
+import { normalizeTitle, linked, isPlanningRelevant, transactionFields, transactionSchema, sumMinor } from './domain'
 import type { Entry, EntryFields } from './domain'
 
 export const transactionsKey=(uid:string,month:string)=>['uid',uid,'transactions',month] as const
@@ -119,4 +120,61 @@ export async function saveEntry(uid:string,change:EntryChange):Promise<Entry>{
   })
   measure('ledger save',0,0,committedWrites)
   return result
+}
+
+// Reuse the same document path for concurrent attempts, but never overwrite a
+// soft-deleted record. Planning checks this slot before touching an assumption.
+export async function incomeSlot(tx:Transaction,db:Firestore,root:string,role:string,month:string){
+  for(let n=0;;n++){
+    const id='monthly_'+role+'_'+month+'_'+n
+    const ref=doc(db,root+'/transactions/'+id)
+    const snapshot=await tx.get(ref)
+    measure('ledger save',1,1)
+    if(!snapshot.exists())return ref
+    if(!snapshot.data().deletedAt)throw Error(month+' มีรายรับแทนประมาณการแล้ว กรุณาโหลดใหม่')
+  }
+}
+
+export async function saveMonthlyIncome(uid:string,rows:EntryFields[],workspace:Workspace){
+  if(typeof navigator!=='undefined'&&navigator.onLine===false)throw Error('กรุณาเชื่อมต่ออินเทอร์เน็ต')
+  const fields=rows.map(row=>transactionFields.parse(row))
+  const months=fields.map(f=>f.month)
+  const first=fields[0]
+  if(!fields.length||fields.length>12||new Set(months).size!==fields.length)throw Error('เลือก 1–12 เดือนโดยไม่ซ้ำกัน')
+  for(const f of fields){
+    if(f.type!=='income'||f.treatment!=='ordinary'||f.occurrenceId||f.planId||f.statementId||f.importKey||f.planningRelevant!==isPlanningRelevant(f)||
+      f.categoryId!==first.categoryId||f.title!==first.title||f.replacesIncome!==first.replacesIncome||
+      (f.status==='settled'&&f.date>bangkokToday()))throw Error('ตรวจสอบข้อมูลรายรับและวันที่อีกครั้ง')
+  }
+  sumMinor(fields.map(f=>f.amountMinor))
+  // Read only the chosen category, not a year of daily expenses. The role slot
+  // below also protects replacements saved under a different category.
+  const existing=await loadEntries(uid,[where('categoryId','==',first.categoryId)])
+  const duplicates=existing.filter(e=>!e.deletedAt&&months.includes(e.month)&&e.type==='income'&&e.treatment==='ordinary'&&
+    (first.replacesIncome==='salary'||normalizeTitle(e.title)===normalizeTitle(first.title)))
+  if(duplicates.length)throw Error('พบรายรับที่อาจซ้ำใน '+[...new Set(duplicates.map(e=>e.month))].sort().join(', ')+' กรุณาเอาเครื่องหมายถูกเดือนดังกล่าวออก หรือตรวจรายการเดิม')
+  const db=ownerDb(uid),root='users/'+uid
+  const ids=fields.map(()=>crypto.randomUUID())
+  await runTransaction(db,async tx=>{
+    const masters=['configs/finance','masters/categories','masters/paymentMethods']
+    const versions=[workspace.finance,workspace.categories,workspace.methods]
+    const snapshots=await Promise.all(masters.map(path=>tx.get(doc(db,root+'/'+path))))
+    measure('ledger save',3,3)
+    if(snapshots.some((s,i)=>s.data()?.revision!==versions[i].revision))throw Error('การตั้งค่าเปลี่ยนแล้ว กรุณาโหลดใหม่')
+    const refs=await Promise.all(fields.map(async(f,i)=>{
+      if(!f.replacesIncome){
+        const ref=doc(db,root+'/transactions/'+ids[i])
+        const snapshot=await tx.get(ref)
+        measure('ledger save',1,1)
+        if(snapshot.exists())throw Error('มีรายการนี้แล้ว')
+        return ref
+      }
+      const adjustment=await tx.get(doc(db,root+'/adjustments/'+f.replacesIncome+':'+f.month))
+      measure('ledger save',1,1)
+      if(adjustment.exists())throw Error(f.month+' มีการปรับหรือรับเงินตามแผนแล้ว กรุณาตรวจในแผนการเงินและข้ามเดือนนี้')
+      return incomeSlot(tx,db,root,f.replacesIncome,f.month)
+    }))
+    fields.forEach((f,i)=>tx.set(refs[i],{...f,schemaVersion:1,revision:1,deletedAt:null,createdAt:serverTimestamp(),updatedAt:serverTimestamp()}))
+  })
+  measure('ledger save',0,0,fields.length)
 }

@@ -102,6 +102,10 @@ Email/password login, logout, password reset ผ่าน Firebase, auth loading
 
 ### 3.3 Transactions
 
+- รายรับทั่วไปหลายเดือน เลือกช่วง 1–12 เดือน ค่าเริ่มต้น ม.ค. ถึงเดือนของรายการ กรอกวันรับหรือสิ้นเดือน ปรับวันให้ไม่เกินสิ้นเดือน แก้วันที่ ยอด สถานะ และข้ามเดือนได้ วางยอดจากตารางตามลำดับเดือนที่เลือก วันที่อนาคตเป็นรอรับเสมอ
+- เลือกแทนเงินเดือนหรือรายได้ประจำอื่นในฟอร์มก่อนบันทึก เก็บ `replacesIncome?: 'salary' | 'extra'` และ `planningRelevant=true` ทั้งรอรับและรับแล้ว งดสร้างประมาณการเฉพาะบทบาทและเดือนนั้น ใช้ยอดรายการเต็มแม้ต่างจากแผน ลบแล้วกลับไปใช้แผนเดิม รายรับเพิ่มเติมและข้อมูลเดิมที่ไม่มีค่านี้ไม่ถูกจับคู่อัตโนมัติ
+- รายการแทนประมาณการแก้ได้ภายในเดือนเดิม รับเต็มยอดผ่าน Planning หรือแก้ยอดในบัญชีรับจ่ายก่อนรับ ตรวจซ้ำจากหมวดและเดือน (เงินเดือนทุกชื่อ รายรับอื่นเทียบชื่อ) ก่อนบันทึกทั้งชุดใน Firestore transaction เดียว ตรวจ revision ของข้อมูลหลักและ adjustment อีกครั้ง ใช้ ID ตามบทบาทและเดือนพร้อมลำดับหลังการลบเพื่อกันสองหน้าต่างแทนแผนเดียวกันพร้อมกัน รายรับทั่วไปที่เพิ่มแยกพร้อมกันไม่มีการล็อกข้ามหน้าต่าง
+
 - CRUD รายรับ/รายจ่าย, จำนวนเงิน, วันที่, ชื่อ, หมวด/หมวดย่อย, วิธีชำระ, สถานะ, หมายเหตุ
 - วันปัจจุบันและ settled เป็น default; วันที่อนาคตเป็น pending; ซื้อบัตรต้องเลือกบัตร
 - Search/filter ประเภท/สถานะ/หมวด/ช่วงเวลา; preset เดือนนี้/เดือนก่อน/custom, reset; คำนวณผลจากข้อมูลช่วงที่โหลดครบ
@@ -840,7 +844,11 @@ Owner approved a focused UX iteration after the previous browser acceptance. Pri
 - Fresh income/expense defaults to the active bank transfer master (prefer existing bank ID, then exact Thai transfer name of bank kind); if unavailable, leave method unspecified. Editing and repeat retain the stored/copied method including null. Type changes preserve valid ordinary choices; selecting credit treatment requires explicit card selection, leaving card treatment restores transfer when available. Existing date/status restrictions remain. User can change or clear the default. No new master creation, stored schema change, import change, finance calculation or query.
 - Added four focused unit tests for draft defaults, edit/repeat preservation, card transitions and trip order. Browser review should measure representative row heights at 320/390/768/1024/1440, verify text wrapping and action disclosure, check all form paths without writing real data, and compare against prior UI. No new feature or deployment.
 
-### 16.14 Official references
+### 16.14 Monthly income QA (2026-12-26)
+
+Lint, typecheck, 150/150 tests, production build and preview login passed. Chromium with synthetic data at 320, 390, 768 and 1366px verified monthly input, Enter, paste, date and status changes, skipped months and submitted payload. Mocked Firestore tests covered atomic conflict rejection, editing, deletion and re-entry. No live writes or Firebase usage measurements. Duplicate screening reads the selected category history once per submission. A replacement normally needs two additional transaction reads per month plus three shared configuration reads and one write per month.
+
+### 16.15 Official references
 
 Checked 2026-12-09; verify versions/limits at implementation:
 - https://vite.dev/guide/

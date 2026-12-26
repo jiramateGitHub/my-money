@@ -13,8 +13,8 @@ import { SearchSelect } from '../../components/SearchSelect'
 import { compareTripsByStartDate,tripLabel } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
 import { cashTotals, csvText, filterEntries, linked, monthsInRange } from './domain'
-import type { Entry, Filters } from './domain'
-import { loadMonth, loadTripEntries, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
+import type { Entry, EntryFields, Filters } from './domain'
+import { loadMonth, loadTripEntries, saveMonthlyIncome, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
 import type { EntryChange } from './repository'
 import { EntryEditor } from './EntryEditor'
 
@@ -96,6 +96,12 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       setNotice((change.remove?'ลบรายการแล้ว':'บันทึกรายการแล้ว')+(entry.treatment==='cardPurchase'||change.original?.treatment==='cardPurchase'?' · หากยืนยันใบแจ้งยอดแล้ว กรุณาตรวจยอดใบแจ้งยอดอีกครั้ง':''))
     },
   })
+  async function saveMany(rows:EntryFields[]){
+    await saveMonthlyIncome(uid,rows,workspace)
+    await Promise.all([...rows.map(row=>transactionsKey(uid,row.month)),['uid',uid,'planningInputs']].map(queryKey=>
+      queryClient.invalidateQueries({queryKey,exact:true,refetchType:'active'})))
+    setNotice('บันทึกรายรับแล้ว '+rows.length+' รายการ')
+  }
   async function save(change:EntryChange){await mutation.mutateAsync(change)}
   function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize);setExpandedRow(null)}
   function chooseTrip(nextTrip:string){
@@ -190,7 +196,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
               <div className="ledger-copy">
                 <strong className="ledger-title">{entry.title}</strong>
                 <p className="ledger-meta">{category?.name??entry.categoryId}{child?' / '+child.name:''}{method&&<span className="ledger-method">{method.name}</span>}</p>
-                {(entry.tripId||entry.treatment!=='ordinary'||isLinked)&&<p className="ledger-meta ledger-extra">{[entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='loanProceeds'?'เงินกู้ที่ได้รับ':'',isLinked?'เชื่อมแผนแล้ว':''].filter(Boolean).join(' · ')}</p>}
+                {(entry.replacesIncome||entry.tripId||entry.treatment!=='ordinary'||isLinked)&&<p className="ledger-meta ledger-extra">{[entry.replacesIncome==='salary'?'แทนเงินเดือนตามแผน':entry.replacesIncome==='extra'?'แทนรายได้ประจำอื่น':'',entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='loanProceeds'?'เงินกู้ที่ได้รับ':'',isLinked?'เชื่อมแผนแล้ว':''].filter(Boolean).join(' · ')}</p>}
               </div>
             </div>
             <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>
@@ -200,7 +206,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
               {isLinked?<Link className="button compact" to={"/planning?occurrence="+encodeURIComponent(entry.occurrenceId??entry.statementId??"")}>จัดการยอดชำระที่เชื่อมแผน</Link>:<>
                 <button className="button compact" type="button" aria-label={'แก้ไข '+entry.title} disabled={mutation.isPending} onClick={()=>openEditor(entry.type,entry)}><Pencil size={16}/>แก้ไข</button>
                 <button className="button compact danger" type="button" aria-label={'ลบ '+entry.title} disabled={mutation.isPending} onClick={()=>{setNotice('');setDeleting(entry)}}><Trash2 size={16}/>ลบ</button>
-                {entry.treatment==='ordinary'&&<Link className="button compact" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}
+                {!entry.replacesIncome&&entry.treatment==='ordinary'&&<Link className="button compact" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}
               </>}
             </div>}
           </article></Fragment>
@@ -209,7 +215,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       </div>}
       </section>
     </>}
-    {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} lastExpenseTripId={lastExpenseTripId} onClose={closeEditor} save={save} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
-    {deleting&&<Editor title="ลบรายการ" description="เมื่อลบแล้ว รายการนี้จะไม่รวมในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?</p></Editor>}
+    {activeEditor&&<EntryEditor key={activeEditor.original?.id??activeEditor.type} workspace={workspace} history={history} original={activeEditor.original} type={activeEditor.type} lastExpenseTripId={lastExpenseTripId} onClose={closeEditor} save={save} saveMany={saveMany} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
+    {deleting&&<Editor title="ลบรายการ" description="เมื่อลบแล้ว รายการนี้จะไม่รวมในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?{deleting.replacesIncome&&' เมื่อลบจะกลับไปใช้ยอดตามแผนของเดือนนี้'}</p></Editor>}
   </>
 }

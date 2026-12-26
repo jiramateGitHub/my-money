@@ -1,3 +1,4 @@
+import { MonthlyIncomeEditor } from './MonthlyIncomeEditor'
 import { useId, useMemo, useState } from 'react'
 import { Editor } from '../../components/Editor'
 import { DatePicker } from '../../components/DatePicker'
@@ -8,10 +9,11 @@ import { tripLabel } from '../settings/schema'
 import { defaultTransferId, orderedEntryTrips, initialEntryDraft, draftAfterTypeChange, draftAfterTreatmentChange } from './entryPresentation'
 import type { Workspace } from '../settings/schema'
 import { cardCycle, makeFields, repeatChoices, repeatDraft, suggestCategory } from './domain'
-import type { Entry, EntryDraft } from './domain'
+import type { Entry, EntryFields, EntryDraft } from './domain'
 import type { EntryChange } from './repository'
 
-export function EntryEditor({workspace,history,original,type,lastExpenseTripId,onClose,save,loadHistory,historyLoading,historyMessage}:{workspace:Workspace;history:Entry[];original?:Entry;type:Entry['type'];lastExpenseTripId:string|null;onClose:()=>void;save:(change:EntryChange)=>Promise<void>;loadHistory:()=>void;historyLoading:boolean;historyMessage:string}){
+export function EntryEditor({workspace,history,original,type,lastExpenseTripId,onClose,save,saveMany,loadHistory,historyLoading,historyMessage}:{workspace:Workspace;history:Entry[];original?:Entry;type:Entry['type'];lastExpenseTripId:string|null;onClose:()=>void;saveMany:(rows:EntryFields[])=>Promise<void>;save:(change:EntryChange)=>Promise<void>;loadHistory:()=>void;historyLoading:boolean;historyMessage:string}){
+  const [monthly,setMonthly]=useState(false)
   const [id]=useState(()=>original?.id??crypto.randomUUID())
   const amountHint=useId()
   const [amountTouched,setAmountTouched]=useState(false)
@@ -49,9 +51,12 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,o
     draft.note.trim()?'มีหมายเหตุ':'',
   ].filter(Boolean).join(' · ')
   const income=draft.type==='income'
+  if(monthly)return <MonthlyIncomeEditor workspace={workspace} draft={draft} initialAmount={amount} onSingle={()=>setMonthly(false)} onClose={onClose} save={saveMany}/>
   return <Editor title={original?'แก้ไขรายการ':'เพิ่มรายการ'} onClose={onClose} onSave={async()=>{await save({id,fields:makeFields({...draft,amountMinor:parseMinor(amount)},workspace,original),original})}}>
     <div className="form-grid entry-form">
-      <div className="entry-type full" role="group" aria-label="ประเภทรายการ">{(['income','expense'] as const).map(value=><button key={value} type="button" className={'button '+(draft.type===value?'primary':'')} aria-pressed={draft.type===value} onClick={()=>changeType(value)}>{value==='income'?'รายรับ':'รายจ่าย'}</button>)}</div>
+      <div className="entry-type full" role="group" aria-label="ประเภทรายการ">{(['income','expense'] as const).map(value=><button key={value} type="button" className={'button '+(draft.type===value?'primary':'')} disabled={!!original?.replacesIncome&&value==='expense'} aria-pressed={draft.type===value} onClick={()=>changeType(value)}>{value==='income'?'รายรับ':'รายจ่าย'}</button>)}</div>
+      {income&&!original&&draft.treatment==='ordinary'&&<div className="period-presets full"><button type="button" className="button" aria-pressed="true">ครั้งเดียว</button><button type="button" className="button" aria-pressed="false" onClick={()=>setMonthly(true)}>หลายเดือน</button></div>}
+      {original?.replacesIncome&&<p className="notice full">รายการนี้แทน{original.replacesIncome==='salary'?'เงินเดือน':'รายได้ประจำอื่น'}ตามแผนของเดือน {original.month} · เมื่อลบจะกลับไปใช้ยอดตามแผน</p>}
       <div className="field amount-field full">
         <label htmlFor={amountHint}>จำนวนเงิน (บาท)</label>
         <input id={amountHint} data-initial-focus="" inputMode="decimal" required value={amount} placeholder="0.00"
@@ -68,7 +73,7 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,o
       <SearchSelect label={draft.type==='income'?'ประเภทรายรับ':'รูปแบบการจ่าย'} searchable={false} value={draft.treatment}
         onChange={treatment=>patch(draftAfterTreatmentChange(treatment as Entry['treatment'],draft,defaultMethod))}
         options={[{value:'ordinary',label:'ทั่วไป'},draft.type==='income'
-          ?{value:'loanProceeds',label:'เงินกู้ที่ได้รับ',disabled:draft.status==='pending'}
+          ?{value:'loanProceeds',label:'เงินกู้ที่ได้รับ',disabled:!!original?.replacesIncome||draft.status==='pending'}
           :{value:'cardPurchase',label:'ซื้อผ่านบัตรเครดิต',disabled:draft.status==='pending'}]}/>
       <SearchSelect label={draft.treatment==='cardPurchase'?'บัตรเครดิต':'วิธีชำระ (ไม่บังคับ)'} required={draft.treatment==='cardPurchase'} value={draft.paymentMethodId??''} options={[...(draft.treatment==='cardPurchase'?[]:[{value:'',label:'ไม่ระบุ'}]),...methods.map(m=>({value:m.id,label:m.name+(m.archived?' (เก็บถาวร)':''),search:m.provider}))]} onChange={value=>patch({paymentMethodId:value||null})}/>
       {cycle&&<p className="full small muted">คาดว่าครบกำหนด {dateLabel(cycle.cardDue)} · ยังไม่นับเป็นเงินออกจริง</p>}

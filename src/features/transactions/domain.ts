@@ -16,10 +16,12 @@ export const transactionFields = z.object({
   type:z.enum(['income','expense']), amountMinor:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   status:z.enum(['settled','pending']), categoryId:id, subcategoryId:id.nullable(), paymentMethodId:id.nullable(),
   treatment:z.enum(['ordinary','cardPurchase','loanProceeds']), cardId:id.nullable(), billingMonth:month.nullable(), cardDue:isoDate.nullable(),
+  replacesIncome:z.enum(['salary','extra']).optional(),
   occurrenceId:reference.nullable(),planId:id.nullable(),statementId:reference.nullable(),
   tripId:id.nullable().optional(),planningRelevant:z.boolean(),note:z.string().trim().max(1000),importKey:z.string().nullable(),
 }).superRefine((entry,ctx)=>{
   const fail=(message:string)=>ctx.addIssue({code:'custom',message})
+  if(entry.replacesIncome&&(entry.type!=='income'||entry.treatment!=='ordinary'||entry.occurrenceId||entry.planId||entry.statementId))fail('รายการแทนประมาณการต้องเป็นรายรับทั่วไป')
   if(entry.tripId&&entry.type!=='expense')fail('ทริปใช้กับรายจ่ายเท่านั้น')
   if(entry.month!==entry.date.slice(0,7))fail('เดือนของรายการไม่ตรงกับวันที่')
   if(entry.treatment==='cardPurchase'){
@@ -35,7 +37,7 @@ export type EntryFields=z.infer<typeof transactionFields>
 export type Entry=z.infer<typeof transactionSchema>
 export type EntryDraft={type:Entry['type'];title:string;date:string;amountMinor:number;categoryId:string;subcategoryId:string|null;paymentMethodId:string|null;status:Entry['status'];treatment:Entry['treatment'];note:string;tripId?:string|null}
 export const normalizeTitle=(value:string)=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('th-TH')
-export const isPlanningRelevant=(entry:Pick<EntryFields,'status'|'occurrenceId'|'treatment'>)=>entry.status==='pending'||!!entry.occurrenceId||entry.treatment==='cardPurchase'
+export const isPlanningRelevant=(entry:Pick<EntryFields,'status'|'occurrenceId'|'treatment'|'replacesIncome'>)=>!!entry.replacesIncome||entry.status==='pending'||!!entry.occurrenceId||entry.treatment==='cardPurchase'
 export const linked=(entry:Entry)=>Boolean(entry.occurrenceId||entry.planId||entry.statementId)
 export const sortEntries=(entries:Entry[])=>[...entries].sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt.toMillis()-a.createdAt.toMillis()||b.id.localeCompare(a.id))
 export function cardCycle(date:string,card:{cutDay:number;payDay:number}){
@@ -61,6 +63,11 @@ export function makeFields(draft:EntryDraft,workspace:Workspace,original?:Entry,
   const fields:EntryFields={...draft,tripId:draft.type==='expense'?draft.tripId??null:null,month:draft.date.slice(0,7),cardId:cycle?method!.id:null,
     billingMonth:cycle?.billingMonth??null,cardDue:cycle?.cardDue??null,occurrenceId:null,planId:null,statementId:null,
     planningRelevant:isPlanningRelevant({...draft,occurrenceId:null}),importKey:original?.importKey??null}
+  if(original?.replacesIncome){
+    if(fields.month!==original.month)throw Error('รายการแทนประมาณการต้องอยู่ในเดือนเดิม')
+    fields.replacesIncome=original.replacesIncome
+    fields.planningRelevant=true
+  }
   return transactionFields.parse(fields)
 }
 export function reusableEntries(entries:Entry[],workspace:Workspace,type:Entry['type'],today=bangkokToday()){

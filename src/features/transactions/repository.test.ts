@@ -3,7 +3,7 @@ import { Timestamp } from 'firebase/firestore'
 import { seedWorkspace } from '../settings/schema'
 import { makeFields, transactionSchema } from './domain'
 import type { EntryDraft } from './domain'
-import { loadMonth, loadTripEntries, saveEntry } from './repository'
+import { loadMonth, loadTripEntries, saveMonthlyIncome, saveEntry } from './repository'
 const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),reads:0,writes:0,queryCalls:0}))
 vi.mock('../../lib/firestore',()=>({ownerDb:()=>({})}))
 vi.mock('firebase/firestore',async importOriginal=>{
@@ -113,4 +113,46 @@ describe('transaction repository (mock SDK)',()=>{
     expect(removed.deletedAt).not.toBeNull()
     expect(store.docs.get(statementPath)?.purchasesMinor).toBe(200)
   })
+})
+
+describe('monthly income transaction',()=>{
+ const workspace=seedWorkspace('2026-12')
+ const rows=['2026-01-30','2026-02-28'].map(date=>({...fields({type:'income',categoryId:'salary',date,status:'pending'}),replacesIncome:'salary' as const}))
+ beforeEach(()=>{
+   for(const path of ['configs/finance','masters/categories','masters/paymentMethods'])store.docs.set(root+'/'+path,{revision:1})
+ })
+ it('commits together and prevents a duplicate replacement even across retries',async()=>{
+   await saveMonthlyIncome('test-owner',rows,workspace)
+   expect(store.writes).toBe(2)
+   await expect(saveMonthlyIncome('test-owner',rows,workspace)).rejects.toThrow(/ซ้ำ|แล้ว/)
+   expect(store.writes).toBe(2)
+ })
+ it('writes nothing when the second month already has a plan adjustment',async()=>{
+   store.docs.set(root+'/adjustments/salary:2026-02',{revision:1})
+   await expect(saveMonthlyIncome('test-owner',rows,workspace)).rejects.toThrow('2026-02')
+   expect(store.writes).toBe(0)
+ })
+ it('rejects a previously entered salary with another title and value',async()=>{
+   await saveEntry('test-owner',{id:'prior',fields:fields({date:'2026-02-01',type:'income',categoryId:'salary',title:'prior',status:'pending',amountMinor:50})})
+   await expect(saveMonthlyIncome('test-owner',rows,workspace)).rejects.toThrow('2026-02')
+   expect(store.writes).toBe(1)
+ })
+})
+
+it('keeps replacement on edit, restores the plan on deletion and permits a new record',async()=>{
+ const workspace=seedWorkspace('2026-12')
+ for(const path of ['configs/finance','masters/categories','masters/paymentMethods'])store.docs.set(root+'/'+path,{revision:1})
+ const draft=fields({date:'2026-02-28',type:'income',categoryId:'salary',status:'pending'})
+ const batch=[{...draft,replacesIncome:'salary' as const}]
+ await saveMonthlyIncome('test-owner',batch,workspace)
+ const [original]=await loadMonth('test-owner','2026-02')
+ const edited=makeFields({...draft,amountMinor:9999},workspace,original)
+ expect(edited.replacesIncome).toBe('salary')
+ expect(()=>makeFields({...draft,date:'2026-03-01'},workspace,original)).toThrow('เดือนเดิม')
+ const saved=await saveEntry('test-owner',{id:original.id,fields:edited,original})
+ await saveEntry('test-owner',{id:original.id,fields:saved,original:saved,remove:true})
+ await saveMonthlyIncome('test-owner',batch,workspace)
+ const active=await loadMonth('test-owner','2026-02')
+ expect(active).toHaveLength(1)
+ expect(active[0].id).not.toBe(original.id)
 })

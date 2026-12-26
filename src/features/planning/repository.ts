@@ -1,3 +1,4 @@
+import { incomeSlot } from '../transactions/repository'
 import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where, documentId } from 'firebase/firestore'
 import type { QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
 import { measure } from '../../lib/queryMetrics'
@@ -173,13 +174,14 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     if(remove&&edit){updateEntry({...edit,deletedAt:now,planningRelevant:false},edit)}
     else {
       const pending=e.pendingEntry
+      if(pending?.replacesIncome&&(amount!==pending.amountMinor||!date.startsWith(pending.month)))throw Error('กรุณาแก้ยอดหรือวันที่ในรายการรับจ่าย แล้วรับเต็มยอดในเดือนเดิม')
       const source=old
       if(pending&&amount<pending.amountMinor){
         // Partial pending: preserve the original remainder, create one actual entry.
         updateEntry({...pending,amountMinor:pending.amountMinor-amount},pending)
       }
       const useOld=!(pending&&amount<pending.amountMinor)?source:undefined
-      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending,note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
+      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,planningRelevant:!pending||!!pending.replacesIncome,...(pending?.replacesIncome?{replacesIncome:pending.replacesIncome}:{}),note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
       updateEntry({...auditNew(),...fields,id:useOld?.id??command.id,deletedAt:null},useOld)
     }
   }
@@ -193,6 +195,10 @@ export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,c
   const db=ownerDb(uid),root='users/'+uid
   await runTransaction(db,async tx=>{
     const snapshots=await Promise.all(result.writes.map(w=>tx.get(doc(db,root+'/'+w.path))))
+    for(const write of result.writes){
+      const match=/^adjustments\/(salary|extra):(\d{4}-\d{2})$/.exec(write.path)
+      if(match)await incomeSlot(tx,db,root,match[1],match[2])
+    }
     // Assumptions/master choices used by this mutation must still be current.
     const configs=await Promise.all([tx.get(doc(db,root+'/configs/finance')),tx.get(doc(db,root+'/masters/categories')),tx.get(doc(db,root+'/masters/paymentMethods'))])
     measure('planning save',result.writes.length+3,result.writes.length+3)
