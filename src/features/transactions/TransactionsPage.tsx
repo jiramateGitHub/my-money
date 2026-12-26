@@ -1,3 +1,5 @@
+import { PurchaseLink,SplitExpense } from './PurchaseLink'
+import { tripTransactionsScope } from './repository'
 import { PeriodPresets } from '../../components/PeriodPresets'
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery, useQueries, useMutation } from '@tanstack/react-query'
@@ -38,6 +40,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [lastExpenseTripId,setLastExpenseTripId]=useState<string|null>(()=>{
     try{return localStorage.getItem(lastExpenseTripKey)}catch{return null}
   })
+  const [travel,setTravel]=useState(false)
   const [filters,setFilters]=useState<Filters>(defaults)
   const [showFilters,setShowFilters]=useState(false)
   const filterCount=[filters.search,filters.tripId,filters.type,filters.status,filters.categoryId,filters.subcategoryId].filter(Boolean).length
@@ -138,6 +141,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
         await queryClient.invalidateQueries({queryKey:transactionsKey(uid,month),exact:true,refetchType:'active'})
       }
     }
+    if(command.kind==='split'||command.kind==='attach'||command.kind==='origin')setExpandedRow(null)
+    if(result.entries.length)await queryClient.invalidateQueries({queryKey:tripTransactionsScope(uid)})
     setNotice('บันทึกข้อมูลแล้ว')
   }
   async function saveOrigin(command:OriginCommand){
@@ -195,6 +200,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   ].filter(Boolean)
   return <>
     <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>setParams({paylater:'1',tab})}>อัปเดต Pay Later</button><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
+    {tab==='all'&&workspace.trips.items.length>0&&<label className="checkline small"><input type="checkbox" checked={travel} onChange={e=>setTravel(e.target.checked)}/>โหมดเที่ยว · ใช้ทริปล่าสุดกับรายจ่ายใหม่ในหน้านี้ {travel&&workspace.trips.items.find(t=>t.id===lastExpenseTripId)?.name}</label>}
     {notice&&<p className="success-text" role="status">{notice}</p>}
     {convertId&&(scenarioQuery.isError||scenarioQuery.isSuccess&&!convertScenario||convertScenario?.convertedId)&&<p role="alert" className="notice">สถานการณ์ไม่พร้อมใช้งานหรือถูกแปลงแล้ว <button className="button compact" onClick={closeEditor}>กลับไปรายการ</button></p>}
     {convertId&&scenarioQuery.isPending&&<p className="notice" role="status">กำลังโหลดสถานการณ์…</p>}
@@ -246,7 +252,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
           const isLinked=linked(entry),isOrigin=originated(entry),expanded=expandedRow===entry.id,actionsId='ledger-actions-'+entry.id
           const pending=entry.status==='pending'
           const cashEvent=entry.treatment==='cardPurchase'||entry.treatment==='installmentPurchase'
-          const status=entry.type==='income'?(pending?'รอรับ':'รับแล้ว'):cashEvent?'ยังไม่ตัดเงิน':(pending?'รอจ่าย':'จ่ายแล้ว')
+          const status=entry.type==='income'?(pending?'รอรับ':'รับแล้ว'):cashEvent?entry.treatment==='installmentPurchase'?'ซื้อแบบผ่อน':'ซื้อผ่านบัตร':(pending?'รอจ่าย':'จ่ายแล้ว')
           return <Fragment key={entry.id}>
           {visible[index-1]?.date!==entry.date&&<h3 className="ledger-day"><time dateTime={entry.date}>{dateLabel(entry.date)}</time></h3>}
           <article className={'ledger-row compact-ledger-row'+(expanded?' expanded':'')} aria-label={dateLabel(entry.date)}>
@@ -255,7 +261,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
               <div className="ledger-copy">
                 <strong className="ledger-title">{entry.title}</strong>
                 <p className="ledger-meta">{category?.name??entry.categoryId}{child?' / '+child.name:''}{method&&<span className="ledger-method">{method.name}</span>}</p>
-                {(entry.replacesIncome||entry.tripId||entry.treatment!=='ordinary'||isLinked||isOrigin)&&<p className="ledger-meta ledger-extra">{[entry.replacesIncome==='salary'?'แทนเงินเดือนตามแผน':entry.replacesIncome==='extra'?'แทนรายได้ประจำอื่น':'',entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='installmentPurchase'?'ซื้อแบบผ่อน · ยังไม่ตัดเงิน':'',entry.treatment==='loanProceeds'?(entry.originPlanId?'ถอนเงินผ่อน · ไม่ใช่รายได้':'เงินกู้ที่ได้รับ'):'',isLinked?'ชำระหนี้ / แผน':'',isOrigin&&!isLinked?'เชื่อมแผนผ่อนแล้ว':''].filter(Boolean).join(' · ')}</p>}
+                {(entry.replacesIncome||entry.tripId||entry.treatment!=='ordinary'||isLinked||isOrigin)&&<p className="ledger-meta ledger-extra">{[entry.replacesIncome==='salary'?'แทนเงินเดือนตามแผน':entry.replacesIncome==='extra'?'แทนรายได้ประจำอื่น':'',entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='installmentPurchase'?'ชำระตามตารางผ่อน':'',entry.treatment==='loanProceeds'?(entry.originPlanId?'ถอนเงินผ่อน · ไม่ใช่รายได้':'เงินกู้ที่ได้รับ'):'',isLinked?'ชำระหนี้ / แผน':'',isOrigin&&!isLinked?'เชื่อมแผนผ่อนแล้ว':''].filter(Boolean).join(' · ')}</p>}
               </div>
             </div>
             <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>
@@ -263,6 +269,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
             <button className="icon-button ledger-manage" type="button" aria-label={'จัดการ '+entry.title} title="จัดการรายการ" aria-expanded={expanded} aria-controls={expanded?actionsId:undefined} onClick={()=>setExpandedRow(expanded?null:entry.id)}><MoreHorizontal size={20}/></button>
             {expanded&&<div className="ledger-action-panel" id={actionsId}>
               {isLinked?<button className="button compact" type="button" onClick={()=>{setDueMonth(events.get(entry.occurrenceId??'')?.due.slice(0,7)??entry.month);setTab('due')}}>จัดการยอดชำระที่เชื่อมแผน</button>:isOrigin?<button className="button compact" type="button" onClick={()=>setTab('debt')}>ดูแผนผ่อน</button>:<>
+                {planning&&entry.type==='expense'&&entry.status==='settled'&&<><SplitExpense source={entry} save={savePlanning}/><PurchaseLink workspace={workspace} source={entry} data={planning} save={savePlanning}/></>}
                 <button className="button compact" type="button" aria-label={'แก้ไข '+entry.title} disabled={mutation.isPending} onClick={()=>openEditor(entry.type,entry)}><Pencil size={16}/>แก้ไข</button>
                 <button className="button compact danger" type="button" aria-label={'ลบ '+entry.title} disabled={mutation.isPending} onClick={()=>{setNotice('');setDeleting(entry)}}><Trash2 size={16}/>ลบ</button>
                 {!entry.replacesIncome&&entry.treatment==='ordinary'&&<Link className="button compact" to={"/planning?entry="+encodeURIComponent(entry.id)+"&month="+entry.month}>เชื่อมกับแผน</Link>}
@@ -275,7 +282,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       </section>
     </>}
     </>}
-    {activeEditor&&(!convertId||(convertScenario&&!convertScenario.convertedId&&convertScenario.kind!=='paylater'&&convertScenario.kind!=='recurring'&&convertScenario.kind!=='once'&&convertScenario.kind!=='settlement'))&&<EntryEditor key={(convertScenario?.id??activeEditor.original?.id??activeEditor.type)} workspace={workspace} history={history} original={activeEditor.original} type={convertScenario?.kind==='income'?'income':activeEditor.type} lastExpenseTripId={lastExpenseTripId} planning={planning} convertScenario={convertScenario} onClose={closeEditor} save={save} saveMany={saveMany} saveOrigin={saveOrigin} savePayLater={savePayLater} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
+    {activeEditor&&(!convertId||(convertScenario&&!convertScenario.convertedId&&convertScenario.kind!=='paylater'&&convertScenario.kind!=='recurring'&&convertScenario.kind!=='once'&&convertScenario.kind!=='settlement'))&&<EntryEditor key={(convertScenario?.id??activeEditor.original?.id??activeEditor.type)} workspace={workspace} history={history} original={activeEditor.original} type={convertScenario?.kind==='income'?'income':activeEditor.type} lastExpenseTripId={travel?lastExpenseTripId:null} planning={planning} convertScenario={convertScenario} onClose={closeEditor} save={save} saveMany={saveMany} saveOrigin={saveOrigin} savePayLater={savePayLater} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
     {(paylaterOpen||convertScenario?.kind==='paylater'&&!convertScenario.convertedId)&&planning&&<PayLaterEditor workspace={workspace} data={planning} methodId={String(convertScenario?.payload.methodId??params.get('provider')??'')} conversion={convertScenario?.kind==='paylater'?{billingMonth:String(convertScenario.payload.billingMonth??''),amountMinor:Number(convertScenario.payload.amountMinor??0),dueDate:String(convertScenario.payload.dueDate??'')}:undefined} onClose={closePayLater} save={savePayLater}/>}
     {convertScenario?.kind==='settlement'&&!convertScenario.convertedId&&<p className="notice">การปิดหนี้ก่อนกำหนดยังสร้างรายการจริงจากสถานการณ์นี้ไม่ได้ กรุณาชำระจากแท็บรอชำระหลังตรวจยอดกับผู้ให้กู้</p>}
     {convertScenario&&(convertScenario.kind==='recurring'||convertScenario.kind==='once')&&!convertScenario.convertedId&&<PlanEditor workspace={workspace} original={(convertScenario.kind==='once'?{...auditNew(),id:'plan-'+convertScenario.id,kind:'once',name:convertScenario.name,categoryId:String(convertScenario.payload.categoryId??'other'),subcategoryId:null,methodId:null,provider:'',note:'',status:'active',inactiveFrom:null,terms:{dueDate:String(convertScenario.payload.date??''),amountMinor:Number(convertScenario.payload.amountMinor??0),estimated:false}}:{...auditNew(),id:'plan-'+convertScenario.id,kind:'recurring',name:convertScenario.name,categoryId:String(convertScenario.payload.categoryId??'other'),subcategoryId:null,methodId:null,provider:'',note:'',status:'active',inactiveFrom:null,terms:{startDate:String(convertScenario.payload.date??''),endDate:null,intervalMonths:1,amountMinor:Number(convertScenario.payload.amountMinor??0),estimated:false}}) as Plan} onClose={()=>setParams({}, {replace:true})} save={async plan=>{await savePlanning({kind:'plan',plan},{id:convertScenario.id,revision:convertScenario.revision,convertedId:plan.id});await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}}/>}

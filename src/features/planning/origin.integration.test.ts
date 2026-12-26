@@ -1,3 +1,5 @@
+import { tripSummary } from '../overview/tripInsights'
+import { reviewStatement } from '../transactions/statementReview'
 import { describe,it,expect } from 'vitest'
 import { seedWorkspace } from '../settings/schema'
 import { cashTotals } from '../transactions/domain'
@@ -110,5 +112,40 @@ describe('origin form to saved schedule',()=>{
     const forecast=forecastPreview(nextEvents,paid.data.entries,ws.finance,today,2)
     expect(forecast[0].scheduledOut+forecast[1].scheduledOut).toBeGreaterThan(0)
     void events
+  })
+})
+
+describe('retroactive trip purchases',()=>{
+  const workspace={...ws,trips:{...ws.trips,items:[{id:'trip',name:'กรุงเทพ',archived:false,startDate:'2026-12-01'}]}}
+  const {saved,result,command}=save('installmentPurchase',{amount:'1140.27',count:3})
+  const legacy={...saved,terms:{...saved.terms,originTransactionId:null}}
+  const data={...emptyPlanning(),plans:[legacy]}
+  const attach={kind:'attach' as const,planId:saved.id,revision:legacy.revision,purchaseId:'legacy',title:'ที่พัก',date:'2026-11-24',amountMinor:114027,note:'',tripId:'trip'}
+  const source={...result.entries[0].entry,treatment:'ordinary' as const,originPlanId:null,planningRelevant:false,paymentMethodId:'bank',tripId:'trip'}
+  it('links without changing payments or creating cash, rejects a stale second link',()=>{
+    const next=preparePlanning(data,workspace,attach,today)
+    expect(next.writes).toHaveLength(2)
+    expect(tripSummary(next.data.entries,'trip',today)).toMatchObject({consumption:114027,cashOut:0,installmentPurchases:114027})
+    expect(next.data.statements).toEqual(data.statements)
+    expect(()=>preparePlanning(next.data,workspace,attach,today)).toThrow()
+    const moved=preparePlanning(next.data,workspace,{...attach,revision:next.data.plans[0].revision,entryRevision:next.data.entries[0].revision,tripId:null},today)
+    expect(moved.writes).toHaveLength(1)
+    expect(tripSummary(moved.data.entries,'trip',today).consumption).toBe(0)
+  })
+  it('reuses the existing ID for both conversion paths',()=>{
+    for(const next of [preparePlanning(data,workspace,{...attach,purchaseId:source.id,source},today),preparePlanning(emptyPlanning(),workspace,{...command,purchase:{...command.purchase,tripId:'trip'},source},today)]){
+      expect(next.entries[0].entry.id).toBe(source.id)
+      expect(next.entries[0].entry.revision).toBe(source.revision+1)
+      expect(cashTotals(next.data.entries,today).cashOut).toBe(0)
+    }
+  })
+  it('requires exact split totals, keeps trip and detects repeated pasted rows',()=>{
+    const parts=[{id:source.id,title:'a',amountMinor:100000,date:today},{id:'other',title:'b',amountMinor:14027,date:today}]
+    const split=preparePlanning(emptyPlanning(),workspace,{kind:'split',source,parts},today)
+    expect(split.entries.map(c=>c.entry.tripId)).toEqual(['trip','trip'])
+    parts[0].amountMinor++
+    expect(()=>preparePlanning(emptyPlanning(),workspace,{kind:'split',source,parts},today)).toThrow()
+    const line='10/12/26 10/12/26 HOTEL 1,140.27'
+    expect(reviewStatement([line,line].join('\n'),[source],[])[1].status).toBe('อาจซ้ำ')
   })
 })

@@ -149,3 +149,21 @@ test('future cash proceeds enter only the disbursement month and carry through t
   await expect(rows.nth(1).locator('td').nth(3)).toHaveText('฿29,100.00')
   await expect(rows.nth(2).locator('td').nth(4)).toHaveText('฿26,600.00')
 })
+
+test('reports isolate the selected analysis from dashboard actions',async({page})=>{
+  await page.goto('/e2e/harness.html?view=reports')
+  await expect(page.getByRole('heading',{name:'ค่าใช้จ่ายตามหมวดหมู่'})).toBeVisible()
+  await page.getByRole('button',{name:'ทริป',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'สรุปรายจ่ายตามทริป'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'ค่าใช้จ่ายตามหมวดหมู่'})).toHaveCount(0)
+  await page.getByRole('button',{name:'กระแสเงินสด',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'กระแสเงินสดรายเดือน'})).toBeVisible()
+})
+
+test('legacy plan shows purchase price instead of the monthly payment',async({page})=>{
+  await page.goto('/e2e/harness.html?view=debt')
+  await page.locator('summary').getByText('โทรศัพท์',{exact:true}).click()
+  await page.getByRole('button',{name:'เพิ่มข้อมูลการซื้อ'}).click()
+  await expect(page.getByRole('textbox',{name:/ราคาซื้อรวม/})).toHaveValue('12000.00')
+  await expect(page.getByRole('checkbox',{name:/ตรวจแล้ว/})).not.toBeChecked()
+})

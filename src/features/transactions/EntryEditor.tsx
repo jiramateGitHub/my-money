@@ -92,17 +92,19 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,p
   if(monthly)return <MonthlyIncomeEditor workspace={workspace} draft={draft} initialAmount={amount} onSingle={()=>setMonthly(false)} onClose={onClose} save={saveMany}/>
   if(!original&&!income&&channel==='paylater'&&planning&&savePayLater)return <PayLaterEditor workspace={workspace} data={planning} onClose={onClose} save={savePayLater}/>
   const originKind=creditMode==='advance'?'cashAdvance':'installmentPurchase'
-  if(!original&&!income&&channel==='credit'&&creditMode!=='full'&&saveOrigin)return <Editor title={creditMode==='advance'?'ถอนเงินผ่อน':'ผ่อนสินค้า'} onClose={onClose} onSave={async()=>{
+  if(!income&&channel==='credit'&&creditMode!=='full'&&saveOrigin)return <Editor title={creditMode==='advance'?'ถอนเงินผ่อน':'ผ่อนสินค้า'} onClose={onClose} onSave={async()=>{
     const form={...origin,amount:origin.amount||amount,title:origin.title||draft.title,categoryId:origin.categoryId||draft.categoryId,date:origin.date||draft.date}
     if(!workspace.categories.items.some(c=>c.id===form.categoryId&&c.type==='expense'&&!c.archived))throw Error('กรุณาเลือกหมวดหมู่ที่ใช้งานได้')
     const normalized=normalizeOriginForm(form,originKind)
     const receive=workspace.methods.items.find(m=>m.id===(form.receiveMethodId||defaultMethod)&&!m.archived&&['cash','bank','debit'].includes(m.kind))
-    await saveOrigin(buildOriginCommand({kind:originKind,title:form.title,date:form.date,amountMinor:normalized.purchaseMinor,categoryId:form.categoryId,subcategoryId:form.subcategoryId||null,methodId:form.methodId||null,receiveMethodId:form.receiveMethodId||receive?.id||null,tripId:form.tripId||draft.tripId||null,note:form.note,downMinor:normalized.downMinor,downPaid:form.downPaid,schedule:normalized.schedule,feeSettlement:normalized.feeSettlement,explicitFeeMinor:normalized.explicitFeeMinor,feeIncludedInConfirmed:normalized.feeIncludedInConfirmed,terms:normalizedTerms(normalized),purchaseId:id,planId:originIds.planId,downPaymentId:originIds.downPaymentId,feePaymentId:originIds.feePaymentId},workspace))
+    await saveOrigin({source:original,...buildOriginCommand({kind:originKind,title:form.title,date:form.date,amountMinor:normalized.purchaseMinor,categoryId:form.categoryId,subcategoryId:form.subcategoryId||null,methodId:form.methodId||null,receiveMethodId:form.receiveMethodId||receive?.id||null,tripId:form.tripId||null,note:form.note,downMinor:normalized.downMinor,downPaid:form.downPaid,schedule:normalized.schedule,feeSettlement:normalized.feeSettlement,explicitFeeMinor:normalized.explicitFeeMinor,feeIncludedInConfirmed:normalized.feeIncludedInConfirmed,terms:{...normalizedTerms(normalized),...(form.estimated?{confidence:'estimated' as const}:{})},purchaseId:id,planId:originIds.planId,downPaymentId:originIds.downPaymentId,feePaymentId:originIds.feePaymentId},workspace)})
   }}>
     <div className="form-grid entry-form">
+      {original?<p className="notice full">แปลงรายการเดิม {money(original.amountMinor)} เป็นผ่อนสินค้า โดยแทนยอดเดิมและสร้างแผนใหม่</p>:<>
       <div className="entry-type full" role="group" aria-label="ประเภทรายการ">{(['income','expense'] as const).map(value=><button key={value} type="button" className={'button '+(draft.type===value?'primary':'')} aria-pressed={draft.type===value} disabled={!!convertScenario} onClick={()=>changeType(value)}>{value==='income'?'รายรับ':'รายจ่าย'}</button>)}</div>
       {!convertScenario&&<div className="period-presets full" role="group" aria-label="วิธีใช้เงิน">{([['cash','เงินสด / โอน / เดบิต'],['credit','บัตรเครดิต'],['paylater','Pay Later']] as const).map(([value,label])=><button key={value} type="button" className="button" disabled={value==='credit'&&(future||draft.status==='pending')||value==='paylater'&&!planning} aria-pressed={channel===value} onClick={()=>switchMode(value)}>{label}</button>)}</div>}
       <div className="period-presets full" role="group" aria-label="รูปแบบบัตรเครดิต">{([['full','ซื้อเต็มจำนวน'],['installment','ผ่อนสินค้า'],['advance','ถอนเงินผ่อน']] as const).map(([value,label])=><button key={value} type="button" className="button" aria-pressed={creditMode===value} disabled={!!convertScenario} onClick={()=>switchMode('credit',value)}>{label}</button>)}</div>
+      </>}
       <OriginFields workspace={workspace} kind={originKind} form={origin} onChange={patch=>setOrigin(old=>({...old,...patch}))}/>
     </div>
   </Editor>
@@ -113,6 +115,8 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,p
       {!original&&!income&&channel==='credit'&&<div className="period-presets full" role="group" aria-label="รูปแบบบัตรเครดิต">{([['full','ซื้อเต็มจำนวน'],['installment','ผ่อนสินค้า'],['advance','ถอนเงินผ่อน']] as const).map(([value,label])=><button key={value} type="button" className="button" aria-pressed={creditMode===value} disabled={!!convertScenario} onClick={()=>switchMode('credit',value)}>{label}</button>)}</div>}
       {income&&!original&&!convertScenario&&draft.treatment==='ordinary'&&<div className="period-presets full"><button type="button" className="button" aria-pressed="true">ครั้งเดียว</button><button type="button" className="button" aria-pressed="false" onClick={()=>setMonthly(true)}>หลายเดือน</button></div>}
       {original?.replacesIncome&&<p className="notice full">รายการนี้แทน{original.replacesIncome==='salary'?'เงินเดือน':'รายได้ประจำอื่น'}ตามแผนของเดือน {original.month} · เมื่อลบจะกลับไปใช้ยอดตามแผน</p>}
+      {original?.type==='expense'&&original.status==='settled'&&!income&&saveOrigin&&<button type="button" className="button full" onClick={()=>switchMode('credit','installment')}>เปลี่ยนเป็นผ่อนสินค้าและสร้างแผนใหม่</button>}
+      {!income&&draft.tripId&&<p className="notice full">ทริป {trips.find(t=>t.id===draft.tripId)?.name} <button className="button compact" type="button" onClick={()=>patch({tripId:null})}>เอาทริปออก</button></p>}
       <div className="field amount-field full">
         <label htmlFor={amountHint}>จำนวนเงิน (บาท)</label>
         <input id={amountHint} data-initial-focus="" inputMode="decimal" required value={amount} placeholder="0.00"

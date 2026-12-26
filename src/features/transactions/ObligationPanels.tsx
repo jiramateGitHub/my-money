@@ -1,7 +1,9 @@
+import { PurchaseLink } from './PurchaseLink'
+import { reviewStatement } from './statementReview'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, CreditCard, Pencil, Trash2, Wallet } from 'lucide-react'
-import { bangkokToday, dateLabel, monthLabel } from '../../lib/dates'
+import { bangkokToday, dateAt, shiftMonth, dateLabel, monthLabel } from '../../lib/dates'
 import { money } from '../../lib/money'
 import { sumMinor } from './domain'
 import type { Workspace, PaymentMethod } from '../settings/schema'
@@ -52,10 +54,11 @@ export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy
     {income.length>0&&<details className="panel"><summary>รายรับตามแผน ({income.length})</summary>{income.map(row)}</details>}
     {history.length>0&&<details className="panel"><summary>ชำระครบแล้ว ({history.length})</summary>{history.map(row)}</details>}
     {dialog?.type==='deleteStatement'&&<Editor title="ลบใบแจ้งยอด" description="งวดที่รวมและยอดยกมาจะกลับไปแสดงตามเดิม" onClose={close} saveLabel="ยืนยันลบ" onSave={()=>save({kind:'statement',statement:dialog.statement,remove:true})}><p>รอบ {monthLabel(dialog.statement.billingMonth)} · {money(statementTotal(dialog.statement))}</p></Editor>}
-    {cards.length>0&&<section className="panel"><div className="panel-head"><h2>ใบแจ้งยอดบัตร</h2></div>{cards.map(card=><div key={card.id} className="statement-block"><div className="panel-head"><strong>{card.name}</strong><button className="button compact" type="button" disabled={card.archived} onClick={()=>setDialog({type:'statement',card})}><CreditCard size={16}/>ใบแจ้งยอด</button></div>{[...events.values()].filter(e=>e.cardId===card.id&&(e.kind==='statement'||e.kind==='estimate')).map(e=><div key={e.id}>{row(e)}{e.statement&&!e.directPaid&&!e.rolled&&<div className="heading-actions">
+    {cards.length>0&&<section className="panel"><div className="panel-head"><h2>ใบแจ้งยอดบัตร</h2></div>{cards.map(card=><div key={card.id} className="statement-block"><div className="panel-head"><strong>{card.name}</strong><button className="button compact" type="button" disabled={card.archived} onClick={()=>setDialog({type:'statement',card})}><CreditCard size={16}/>ใบแจ้งยอด</button></div><StatementReview key={month} card={card} month={month} data={data} events={events}/>{[...events.values()].filter(e=>e.cardId===card.id&&(e.kind==='statement'||e.kind==='estimate')).map(e=><div key={e.id}>{row(e)}{e.statement&&!e.directPaid&&!e.rolled&&<div className="heading-actions">
           <button type="button" className="button compact" onClick={()=>setDialog({type:'statement',card,statement:e.statement})}>แก้ไขใบแจ้งยอด</button>
           <button type="button" className="button compact danger" onClick={()=>setDialog({type:'deleteStatement',statement:e.statement!})}>ลบใบแจ้งยอด</button>
-        </div>}{e.statement&&<p className="small muted">รอบ {monthLabel(e.statement.billingMonth)} · รวม {money(statementTotal(e.statement))}</p>}</div>)}</div>)}</section>}
+        </div>}{e.statement&&<p className="small muted">รอบ {monthLabel(e.statement.billingMonth)} · ก่อนหักชำระ {money(statementTotal(e.statement))}
+        {card.card&&<Cutoff statement={e.statement} payments={e.payments} cutDay={card.card.cutDay}/>}</p>}</div>)}</div>)}</section>}
     {dialog?.type==='payment'&&<PaymentEditor uid={uid} workspace={workspace} event={dialog.event} edit={dialog.edit} onClose={close} save={async c=>{await save(c);close()}}/>}
     {dialog?.type==='payOverdue'&&<OverduePaymentEditor events={dialog.events} estimateCount={dialog.estimateCount} workspace={workspace} onClose={close} save={async c=>{await save(c);close()}}/>}
     {dialog?.type==='adjust'&&<AdjustEditor event={dialog.event} onClose={close} save={async c=>{await save(c);close()}}/>}
@@ -70,6 +73,8 @@ export function DebtPanel({workspace,data,events,save}:{workspace:Workspace;data
   const close=()=>setDialog(null)
   const plans=data.plans.filter(p=>p.kind==='installment'||p.kind==='recurring'||p.kind==='once')
   const openPlans=plans.filter(p=>planDebtSummary(p,events).remainingScheduled>0||planStatus(p,events)==='active')
+  const missing=openPlans.filter(p=>p.kind==='installment'&&p.terms.debtType!=='loan'&&!p.terms.originTransactionId)
+  const estimates=openPlans.filter(p=>p.kind==='installment'&&p.terms.confidence==='estimated')
   const donePlans=plans.filter(p=>!openPlans.includes(p))
   const paylater=[...events.values()].filter(e=>e.kind==='paylater'&&e.cashRemaining>0)
   const statements=[...events.values()].filter(e=>(e.kind==='statement'||e.kind==='estimate')&&e.cashRemaining>0)
@@ -81,14 +86,21 @@ export function DebtPanel({workspace,data,events,save}:{workspace:Workspace;data
         const summary=planDebtSummary(plan,events)
         const remainingScheduled=summary.remainingScheduled
         return <details className="plan-catalogue" key={plan.id}><summary><div><strong>{plan.name}</strong><p className="small muted">{plan.kind==='installment'?plan.terms.debtType==='loan'?'ถอนเงินผ่อน / สินเชื่อ':'ผ่อนสินค้า':plan.kind==='recurring'?'รายจ่ายประจำ':'จ่ายครั้งเดียว'} · {workspace.methods.items.find(m=>m.id===plan.methodId)?.name??'ไม่ระบุผู้ให้บริการ'}</p>{plan.kind==='installment'&&<div className="plan-progress"><progress max={plan.terms.rows.length} value={done}/><span className="small muted">{done}/{plan.terms.rows.length} งวด</span></div>}</div><div className="plan-next"><strong>{money(remainingScheduled)}</strong><p className="small muted">ยอดคงเหลือ</p></div></summary>
+          {plan.kind==='installment'&&plan.terms.debtType!=='loan'&&<PurchaseLink plan={plan} workspace={workspace} data={data} save={save}/>}
           <dl className="summary-list">{(plan.kind==='installment'?[['เงินต้นเดิม',plan.terms.principalMinor],['เงินต้นคงเหลือ',summary.remainingPrincipal],['ดอกเบี้ยรวม',summary.interest],['ค่าธรรมเนียมรวม',summary.fees],['ยอดงวดถัดไป',summary.nextAmount]]:[['ยอดงวดถัดไป',summary.nextAmount]]).map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value===null||value===undefined?'ไม่ทราบ':money(Number(value))}</dd></div>)}</dl>
           <p className="small muted">{summary.nextDue?'ครบกำหนดถัดไป '+dateLabel(summary.nextDue):'ไม่มีภาระค้าง'}{plan.kind==='installment'?' · คาดว่าครบ '+dateLabel(plan.terms.rows.at(-1)!.dueDate):''}{summary.coveredRemaining?' · รวมในใบแจ้งยอด '+money(summary.coveredRemaining):''}</p>
+          {plan.kind==='installment'&&<p className="small muted">{plan.terms.confidence==='estimated'?'ตารางประมาณการ':'ตารางที่บันทึกตามยอดระบุ'}</p>}
           {plan.kind==='installment'&&<ScheduleTable rows={plan.terms.rows}/>}
           <div className="heading-actions"><button className="button compact" type="button" onClick={()=>setDialog({type:'plan',plan})}><Pencil size={16}/>แก้ไข</button>{planStatus(plan,events)==='active'?<><button className="button compact" type="button" onClick={()=>setDialog({type:'status',plan,status:'paused'})}>พักแผน</button><button className="button danger compact" type="button" onClick={()=>setDialog({type:'status',plan,status:'cancelled'})}>ยกเลิกแผน</button></>:plan.status==='paused'?<button className="button compact" type="button" onClick={()=>setDialog({type:'status',plan,status:'active'})}>กลับมาใช้งาน</button>:null}</div>
         </details>
   }
   return <>
     <section className="panel"><div className="panel-head"><div><h2>หนี้และผ่อน</h2><p className="small muted">แสดงภาระจริงที่ยังค้าง ไม่เดายอดที่ไม่ทราบ</p></div><div className="heading-actions"><button className="button compact" type="button" onClick={()=>setDialog({type:'plan',kind:'recurring'})}>รายจ่ายประจำ</button><button className="button compact" type="button" onClick={()=>setDialog({type:'plan',kind:'once'})}>จ่ายครั้งเดียว</button><button className="button primary compact" type="button" onClick={()=>setDialog({type:'plan',kind:'installment'})}>เพิ่มแผนผ่อน</button></div></div></section>
+    {(missing.length>0||estimates.length>0)&&<details className="panel"><summary className="plan-summary-trigger">ตรวจข้อมูล · ไม่มีรายการซื้อ {missing.length} แผน · ตารางประมาณการ {estimates.length} แผน</summary>
+      {missing.length>0&&<><p>ยังไม่นับในยอดซื้อแบบผ่อน หากเคยลงรายจ่ายแล้วให้เชื่อมจากรายการเดิม หากยังไม่มีให้เปิดแผนด้านล่างแล้วเพิ่มข้อมูลการซื้อ</p>
+      <ul>{missing.map(p=><li key={p.id}>{p.name}</li>)}</ul></>}
+      {estimates.length>0&&<p>รอตรวจตารางกับธนาคาร · {estimates.map(p=>p.name).join(' · ')}</p>}
+    </details>}
     <section className="panel"><h2>บัตรเครดิต</h2>{statements.length?statements.map(e=><div className="overview-row" key={e.id}><div><strong>{e.name}</strong><p className="small muted">{dateLabel(e.due)} · {e.kind==='estimate'?'ประมาณการ':'ใบแจ้งยอด'}</p></div><strong>{money(e.cashRemaining)}</strong></div>):<p className="small muted">ไม่มียอดบัตรค้าง</p>}</section>
     <section className="panel"><h2>สินค้าผ่อนและเงินกู้</h2>{openPlans.filter(p=>p.kind==='installment').map(planCard)}{!openPlans.some(p=>p.kind==='installment')&&<p className="small muted">ไม่มีรายการผ่อนค้าง</p>}</section>
     <section className="panel"><div className="panel-head"><h2>Pay Later</h2><Link className="button compact" to="/transactions?paylater=1">อัปเดตยอด</Link></div>{paylaterGroups.map(id=>{const rows=paylater.filter(e=>(e.methodId??e.name)===id);return <details key={String(id)}><summary className="overview-row"><div><strong>{workspace.methods.items.find(m=>m.id===id)?.name??id}</strong></div><strong>{money(sumMinor(rows.map(e=>e.remaining)))}</strong></summary><Link className="button compact" to={'/transactions?tab=debt&paylater=1&provider='+encodeURIComponent(id)}>อัปเดตยอดรายเดือน</Link>{rows.map(e=><div className="overview-row" key={e.id}><div><strong>{monthLabel(e.billingMonth??e.due.slice(0,7))}</strong><p className="small muted">ครบกำหนด {dateLabel(e.due)} · จ่ายแล้ว {money(e.paid)}</p></div><strong>{money(e.remaining)}</strong></div>)}</details>})}{!paylater.length&&<p className="small muted">ไม่มียอด Pay Later ค้าง</p>}</section>
@@ -98,4 +110,24 @@ export function DebtPanel({workspace,data,events,save}:{workspace:Workspace;data
     {dialog?.type==='plan'&&<PlanEditor workspace={workspace} original={dialog.plan} locked={!!dialog.plan&&planLocked(dialog.plan,events,data,today)} initialKind={dialog.kind??dialog.plan?.kind??'installment'} onClose={close} save={async plan=>{await save({kind:'plan',plan});close()}}/>}
     {dialog?.type==='status'&&<Editor title={dialog.status==='active'?'กลับมาใช้งาน':dialog.status==='paused'?'พักแผน':'ยกเลิกแผน'} onClose={close} onSave={()=>save({kind:'plan',plan:{...dialog.plan,status:dialog.status,inactiveFrom:dialog.status==='active'?null:today}})}><p>{dialog.plan.name}</p></Editor>}
   </>
+}
+
+function Cutoff({statement,payments,cutDay}:{statement:Statement;payments:Entry[];cutDay:number}){
+  const cut=dateAt(statement.billingMonth,cutDay)
+  const early=sumMinor(payments.filter(p=>!p.deletedAt&&p.date<=cut).map(p=>p.amountMinor))
+  return <span> · ชำระถึง {dateLabel(cut)} {money(early)} · สุทธิวันตัดรอบ {money(statementTotal(statement)-early)}</span>
+}
+
+function StatementReview({card,month,data,events}:{card:PaymentMethod;month:string;data:PlanningData;events:Map<string,Occurrence>}){
+  const [text,setText]=useState('')
+  const purchases=data.entries.filter(e=>!e.deletedAt&&e.cardId===card.id&&e.billingMonth===month&&e.treatment==='cardPurchase')
+  const dueMonth=card.card&&card.card.payDay<=card.card.cutDay?shiftMonth(month,1):month
+  const dues=[...events.values()].filter(e=>e.cardId===card.id&&e.row&&e.date.startsWith(dueMonth))
+  const rows=reviewStatement(text,purchases,dues)
+  return <details className="subsection"><summary>ตรวจใบแจ้งยอด · รอบ {monthLabel(month)}</summary>
+    <p className="small muted">วางเฉพาะบรรทัดรายการ KBank ที่มีวันที่ใช้และวันที่ลงบัญชี ระบบเทียบกับรายการบัตรในรอบนี้บนเครื่องเท่านั้น ไม่มีการบันทึกอัตโนมัติ</p>
+    <label className="field">ข้อความจากใบแจ้งยอด<textarea rows={4} value={text} onChange={e=>setText(e.target.value)}/></label>
+    {text&&<button className="button compact" type="button" onClick={()=>setText('')}>ล้างข้อความ</button>}
+    <dl className="summary-list">{rows.map((row,i)=><div key={i}><dt style={{overflowWrap:'anywhere'}}>{row.label}</dt><dd>{row.status}</dd></div>)}</dl>
+  </details>
 }

@@ -1101,3 +1101,10 @@ strong { font-weight:650; }
 @media(max-width:359px) {
   .paylater-row > .field { grid-column:1/-1; }
 }
+
+.report-switch {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem;margin-bottom:var(--page-gap)}
+.report-switch button {border:1px solid var(--line);border-radius:.8rem;background:transparent;color:inherit;font:inherit;min-height:44px;padding:.45rem;cursor:pointer}
+.report-switch button[aria-pressed=true] {background:var(--primary);color:white;font-weight:700}
+.trip-debts {border-inline-start:3px solid var(--primary);padding-inline-start:1rem;margin-block:1rem;overflow-wrap:anywhere}
+@media(min-width:800px){.trip-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.report-switch{grid-template-columns:repeat(2,minmax(0,1fr))}.trip-debts .budget-detail{display:flex;flex-wrap:wrap;gap:.4rem}}

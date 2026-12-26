@@ -1,3 +1,4 @@
+import { tripLabel } from '../settings/schema'
 import { useMemo, useState } from 'react'
 import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
@@ -32,6 +33,7 @@ export function OriginFields({workspace,kind,form,onChange}:{workspace:Workspace
     <SearchSelect label={kind==='cashAdvance'?'บัญชีที่รับเงิน':'บัญชีที่ใช้จ่าย'} value={form.receiveMethodId} options={cashMethods.map(m=>({value:m.id,label:m.name}))} onChange={receiveMethodId=>onChange({receiveMethodId})}/>
     {kind==='installmentPurchase'&&<label className="field">เงินดาวน์ (บาท)<input inputMode="decimal" value={form.down} onChange={e=>onChange({down:e.target.value})}/></label>}
     {kind==='installmentPurchase'&&<label className="checkline"><input type="checkbox" checked={form.downPaid} onChange={e=>onChange({downPaid:e.target.checked})}/>จ่ายเงินดาวน์แล้ววันนี้</label>}
+    {kind==='installmentPurchase'&&<label className="field">งวดที่จ่ายก่อนเริ่มบันทึก<input type="number" min={0} max={60} value={form.prior??0} onChange={e=>onChange({prior:Number(e.target.value)})}/></label>}
     <label className="field">จำนวนงวด<input type="number" min={1} max={60} required value={form.count} onChange={e=>onChange({count:Number(e.target.value)})}/></label>
     <DatePicker label="ครบกำหนดงวดแรก" value={form.first} onChange={first=>onChange({first})}/>
     <SearchSelect label="วิธีคิดดอกเบี้ย" searchable={false} value={form.mode} options={Object.entries(modes).map(([value,label])=>({value,label}))} onChange={mode=>onChange({mode:mode as Installment['mode']})}/>
@@ -41,15 +43,17 @@ export function OriginFields({workspace,kind,form,onChange}:{workspace:Workspace
     <SearchSelect label="การชำระค่าธรรมเนียม" searchable={false} value={form.feeSettlement} options={kind==='cashAdvance'?[{value:'financed',label:'รวมในยอดผ่อน'},{value:'withheld',label:'หักจากเงินที่ได้รับ'},{value:'paidNow',label:'จ่ายวันนี้'}]:[{value:'financed',label:'รวมในยอดผ่อน'},{value:'paidNow',label:'จ่ายวันนี้'}]} onChange={feeSettlement=>onChange({feeSettlement:feeSettlement as OriginFormState['feeSettlement']})}/>
     {(form.mode==='fixed'||form.mode==='custom')&&form.feeSettlement==='financed'&&<label className="checkline full"><input type="checkbox" checked={form.feeIncludedInConfirmed} onChange={e=>onChange({feeIncludedInConfirmed:e.target.checked})}/>ยอดตามธนาคารรวมค่าธรรมเนียมแล้ว</label>}
     {(form.mode==='fixed'||form.mode==='custom')&&<p className="small muted full">ยอดที่ยืนยันแล้วจะไม่ถูกจัดเป็นดอกเบี้ยทั้งก้อน หากผู้ให้บริการไม่ได้แยกเงินต้น ดอกเบี้ย และค่าธรรมเนียม</p>}
-    {kind==='installmentPurchase'&&workspace.trips.items.some(t=>!t.archived)&&<SearchSelect label="ทริป (ไม่บังคับ)" value={form.tripId} options={[{value:'',label:'ไม่ระบุทริป'},...workspace.trips.items.filter(t=>!t.archived).map(t=>({value:t.id,label:t.name}))]} onChange={tripId=>onChange({tripId})}/>}
+    {kind==='installmentPurchase'&&workspace.trips.items.some(t=>!t.archived)&&<SearchSelect label="ทริป (ไม่บังคับ)" value={form.tripId} options={[{value:'',label:'ไม่ระบุทริป'},...workspace.trips.items.filter(t=>!t.archived).map(t=>({value:t.id,label:tripLabel(t)}))]} onChange={tripId=>onChange({tripId})}/>}
     {form.mode==='custom'&&<label className="field full">ตารางงวด<textarea required rows={4} value={form.custom} onChange={e=>onChange({custom:e.target.value})} placeholder="2027-01-25,2000,2000,0,0"/></label>}
     <label className="field full">หมายเหตุ<textarea rows={2} maxLength={1000} value={form.note} onChange={e=>onChange({note:e.target.value})}/></label>
+    {(form.mode==='fixed'||form.mode==='custom')&&<label className="checkline full"><input type="checkbox" checked={!!form.estimated} onChange={e=>onChange({estimated:e.target.checked})}/>ตารางนี้เป็นประมาณการ รอตรวจยอดกับธนาคาร</label>}
     <div className="full preview-box">
       <button type="button" className="button compact" onClick={()=>{try{originTerms(form,kind);setIssue('')}catch(e){setIssue(dataError(e))}}}>คำนวณตารางผ่อน</button>
       {issue&&<p className="error-text">{issue}</p>}
       {preview&&<><dl className="summary-list">{[['เงินต้นที่ผ่อน',preview.principal],['เงินดาวน์',preview.down],['ยอดผ่อนต่องวด',preview.installment],['ดอกเบี้ยรวม',preview.interest],['ค่าธรรมเนียมที่ระบุ',preview.explicitFee],['ยอดผ่อนรวม',preview.repayment],['ส่วนต่างจากเงินต้น',preview.financingGap],['ต้นทุนรวม',preview.totalCost]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value===null||value===undefined?'ไม่ทราบ':money(Number(value))}</dd></div>)}</dl>
+      {kind==='installmentPurchase'&&<p className="small muted">{form.tripId?'ยอดเข้าทริป '+form.amount:'ไม่ระบุทริป'} · เงินออก ณ วันซื้อ {money((form.downPaid&&!form.prior?preview.down:0)+(form.feeSettlement==='paidNow'?preview.explicitFee:0))} · จ่ายก่อนเริ่มบันทึก {form.prior??0} งวด</p>}
       {kind==='cashAdvance'&&<p className="small muted">เงินที่ได้รับสุทธิ {form.feeSettlement==='withheld'?'หลังหักค่าธรรมเนียม':'เต็มยอดถอน'} · ค่าธรรมเนียม{form.feeSettlement==='withheld'?'ถูกหักจากเงินที่ได้รับ':form.feeSettlement==='paidNow'?'จ่ายวันนี้':'รวมในยอดผ่อน'}</p>}
-      <p className="small muted">{preview.confidence==='confirmed'?'ตารางนี้เป็นยอดที่ยืนยันแล้ว':'ตารางนี้เป็นประมาณการ'} · งวดแรก {preview.first?dateLabel(preview.first):'—'} · งวดสุดท้าย {preview.last?dateLabel(preview.last):'—'}</p>
+      <p className="small muted">{!form.estimated&&preview.confidence==='confirmed'?'ตารางนี้เป็นยอดที่ยืนยันแล้ว':'ตารางนี้เป็นประมาณการ'} · งวดแรก {preview.first?dateLabel(preview.first):'—'} · งวดสุดท้าย {preview.last?dateLabel(preview.last):'—'}</p>
       <details><summary>ดูตารางงวด</summary><ScheduleTable rows={preview.rows}/></details></>}
     </div>
   </div>

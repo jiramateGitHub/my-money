@@ -8,7 +8,7 @@ export type OriginKind='installmentPurchase'|'cashAdvance'
 
 export type OriginFormState={
   title:string;date:string;amount:string;installmentAmount:string;categoryId:string;subcategoryId:string;methodId:string;receiveMethodId:string
-  down:string;downPaid:boolean;count:number;first:string;mode:Installment['mode'];rate:string;ratePeriod:'year'|'month'
+  down:string;downPaid:boolean;estimated?:boolean;prior?:number;count:number;first:string;mode:Installment['mode'];rate:string;ratePeriod:'year'|'month'
   fee:string;feeSettlement:FeeSettlement;feeIncludedInConfirmed:boolean;custom:string;note:string;tripId:string
 }
 
@@ -46,8 +46,8 @@ export function normalizeOriginForm(form:OriginFormState,kind:OriginKind):Normal
   if(downMinor>purchaseMinor)throw Error('เงินดาวน์ต้องไม่เกินยอดซื้อ')
   const custom=form.mode==='custom'?parseCustom(form.custom):undefined
   const schedule:ScheduleInput=form.mode==='fixed'
-    ?{mode:'fixed',amount:parseMinor(form.installmentAmount||''),principal:purchaseMinor-downMinor,down:downMinor,count:form.count,first:form.first,rateScaled:0,ratePeriod:'year',fee:explicitFeeMinor,prior:0,custom,debtType:kind==='cashAdvance'?'loan':'installment'}
-    :{mode:form.mode,amount:purchaseMinor,principal:null,down:downMinor,count:form.count,first:form.first,rateScaled:parseRate(form.rate),ratePeriod:form.ratePeriod,fee:explicitFeeMinor,prior:0,custom,debtType:kind==='cashAdvance'?'loan':'installment'}
+    ?{mode:'fixed',amount:parseMinor(form.installmentAmount||''),principal:purchaseMinor-downMinor,down:downMinor,count:form.count,first:form.first,rateScaled:0,ratePeriod:'year',fee:explicitFeeMinor,prior:form.prior??0,custom,debtType:kind==='cashAdvance'?'loan':'installment'}
+    :{mode:form.mode,amount:purchaseMinor,principal:null,down:downMinor,count:form.count,first:form.first,rateScaled:parseRate(form.rate),ratePeriod:form.ratePeriod,fee:explicitFeeMinor,prior:form.prior??0,custom,debtType:kind==='cashAdvance'?'loan':'installment'}
   if(form.mode==='fixed'&&!form.installmentAmount.trim())throw Error('ระบุยอดผ่อนตามธนาคาร')
   return {kind,purchaseMinor,downMinor,explicitFeeMinor,feeSettlement:form.feeSettlement,feeIncludedInConfirmed:form.feeIncludedInConfirmed,schedule}
 }
