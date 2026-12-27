@@ -1,3 +1,4 @@
+import { claimSlip } from '../slips/repository'
 import { collection,doc,documentId,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,startAfter } from 'firebase/firestore'
 import type { QueryDocumentSnapshot } from 'firebase/firestore'
 import { ownerDb } from '../../lib/firestore'
@@ -64,6 +65,9 @@ export async function restoreBackup(uid:string,source:Backup,progress:(done:numb
     const r=batch[i],prior=old.get(r.path),snap=snaps[i]
     if(snap.exists()!==!!prior||snap.exists()&&!equal(comparable(r.path,snap.data()!),prior))throw Error('ข้อมูลเปลี่ยนระหว่างกู้คืน กรุณาตรวจและลองใหม่')
    }
+   const slips=batch.filter(r=>r.path.startsWith('transactions/')&&typeof r.value.slipHash==='string')
+   // Read every reservation before staging any writes, including during restore.
+   await Promise.all(slips.map(r=>claimSlip(tx,db,uid,String(r.value.slipHash),r.path.split('/')[1])))
    batch.forEach((r,i)=>tx.set(refs[i],r.value))
   })
   done+=batch.length;measure('restore',0,0,batch.length);progress(done,rows.length)

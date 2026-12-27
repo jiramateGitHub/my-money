@@ -38,6 +38,16 @@ const path=(p:string)=>root+(p?'/'+p:'')
 function entry(i:number):Entry{return {...auditNew(),...makeFields({type:'expense',title:'QA_TEST '+i,date:'2026-12-01',amountMinor:100+i,categoryId:'food',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',note:''},ws,undefined,'2026-12-10'),id:'qa-'+String(i).padStart(4,'0'),deletedAt:null}}
 beforeEach(()=>{store.docs.clear();store.writes=0;store.attempt=0;store.fail=0;store.maxBatch=0;for(const r of backupRows(backup()))store.docs.set(path(r.path),r.value)})
 describe('data repository (mock SDK only)',()=>{
+ it('rebuilds reservations from backup, including deleted rows, and rejects repeated hashes',async()=>{
+  const a={...entry(1),slipHash:'a'.repeat(64)},b={...entry(2),slipHash:'b'.repeat(64)}
+  await expect(restoreBackup(uid,backup([a,{...b,slipHash:a.slipHash}]),()=>{})).rejects.toThrow('สลิปซ้ำ')
+  expect(store.writes).toBe(0)
+  const source=backup([a,{...b,deletedAt:b.createdAt}])
+  await restoreBackup(uid,source,()=>{})
+  expect(store.docs.get(path('slipReferences/'+a.slipHash))).toEqual({transactionId:a.id})
+  expect(store.docs.get(path('slipReferences/'+b.slipHash))).toEqual({transactionId:b.id})
+  expect(await restoreBackup(uid,source,()=>{})).toBe(0)
+ })
  it('exports all pages including deleted and does not write',async()=>{
   for(let i=0;i<201;i++){const e=entry(i);const {id,...raw}=e;store.docs.set(path('transactions/'+id),{...raw,...(i===0?{deletedAt:e.updatedAt}: {})})}
   const b=await readBackup(uid);expect(b.transactions).toHaveLength(201);expect(b.transactions.filter(e=>e.deletedAt)).toHaveLength(1);expect(store.writes).toBe(0)

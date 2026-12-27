@@ -43,6 +43,8 @@ export function validateBackup(b:Backup,today=bangkokToday()){
  const cat=(id:string,type:string,child:string|null)=>ws.categories.items.some(c=>c.id===id&&c.type===type&&(!child||c.children.some(s=>s.id===child)))
  const method=(id:string|null)=>!id||ws.methods.items.some(m=>m.id===id)
  const card=(id:string)=>ws.methods.items.some(m=>m.id===id&&m.kind==='credit')
+ const references=b.transactions.flatMap(e=>e.slipHash?[e.slipHash]:[])
+ if(new Set(references).size!==references.length)throw Error('พบเลขอ้างอิงสลิปซ้ำในไฟล์สำรอง')
  for(const e of b.transactions){
   transactionSchema.parse(e)
   if(e.tripId&&!ws.trips.items.some(t=>t.id===e.tripId))throw Error('รายการอ้างถึงทริปที่ไม่มี')

@@ -1,3 +1,4 @@
+import { claimSlip } from '../slips/repository'
 import { incomeSlot } from '../transactions/repository'
 import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where, documentId } from 'firebase/firestore'
 import type { QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
@@ -36,7 +37,7 @@ export async function loadPlanning(uid:string,signal?:AbortSignal):Promise<Plann
   const entries=await readAll(uid,'transactions',[where('planningRelevant','==',true)],signal)
   return {financeHistory:history.map(s=>financeSchema.parse(s.data())),plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),entries:entries.map(s=>transactionSchema.parse({...s.data(),id:s.id})),paylaterBills:paylaterBills.map(s=>paylaterBillSchema.parse({...s.data(),id:s.id}))}
 }
-type PaymentCommand={kind:'payment';eventId:string;id:string;amount:number;date:string;methodId:string|null;existing?:Entry;edit?:Entry;remove?:boolean;finalize?:boolean}
+type PaymentCommand={slipHash?:string;slipTime?:string;kind:'payment';eventId:string;id:string;amount:number;date:string;methodId:string|null;existing?:Entry;edit?:Entry;remove?:boolean;finalize?:boolean}
 type AdjustmentCommand={kind:'adjust';eventId:string;due:string|null;amount:number|null;cancelled?:boolean}
 export type PayLaterRow={billingMonth:string;amountMinor:number;dueDate:string;note?:string;unlockPaid?:boolean}
 export type OriginCommand={source?:Entry;kind:'origin';purchase:EntryFields;purchaseId:string;plan:Plan;downPayment?:{id:string;amount:number;date:string;methodId:string|null};feePayment?:{id:string;amount:number;date:string;methodId:string|null}}
@@ -192,7 +193,9 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     parts.forEach(({id,date,title,amountMinor},i)=>{
       if(date>today||!title.trim()||amountMinor<=0)throw Error('ตรวจสอบวันที่ ชื่อ และยอดแต่ละส่วน')
       if(source.cardId&&(!card||cardCycle(date,card).billingMonth!==source.billingMonth))throw Error('แยกได้เฉพาะในรอบบัตรเดียวกัน')
-      updateEntry({...source,...(i?auditNew():{}),id,date,title:title.trim(),amountMinor,month:date.slice(0,7),importKey:i?null:source.importKey},i?undefined:source)
+      const part={...source,...(i?auditNew():{}),id,date,title:title.trim(),amountMinor,month:date.slice(0,7),importKey:i?null:source.importKey}
+      if(i){delete part.slipHash;delete part.slipTime}
+      updateEntry(part,i?undefined:source)
     })
   }else if(command.kind==='attach'){
     const p=findPlan(command.planId)
@@ -284,7 +287,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
         updateEntry({...pending,amountMinor:pending.amountMinor-amount},pending)
       }
       const useOld=!(pending&&amount<pending.amountMinor)?source:undefined
-      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,originPlanId:null,planningRelevant:!pending||!!pending.replacesIncome,...(pending?.replacesIncome?{replacesIncome:pending.replacesIncome}:{}),note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null})
+      const fields:EntryFields=transactionFields.parse({date,month:date.slice(0,7),title:source?.title??e.name,type:e.type,amountMinor:amount,status:'settled',categoryId:e.categoryId,subcategoryId:e.subcategoryId,paymentMethodId:methodId,treatment:'ordinary',cardId:null,billingMonth:null,cardDue:null,occurrenceId:pending?null:e.id,planId:e.ownerId,statementId:e.statement?e.id:null,originPlanId:null,planningRelevant:!pending||!!pending.replacesIncome,...(pending?.replacesIncome?{replacesIncome:pending.replacesIncome}:{}),note:source?.note??'',tripId:source?.tripId??null,importKey:useOld?.importKey??null,...((command.slipHash||useOld?.slipHash)?{slipHash:command.slipHash??useOld?.slipHash}:{}),...((command.slipTime||useOld?.slipTime)?{slipTime:command.slipTime??useOld?.slipTime}:{})})
       updateEntry({...auditNew(),...fields,id:useOld?.id??command.id,deletedAt:null},useOld)
     }
   }
@@ -325,6 +328,11 @@ export async function commitPlanning(uid:string,data:PlanningData,ws:Workspace,c
     for(const [i,w] of result.writes.entries()){
       const s=snapshots[i]
       if(s.exists()!==Boolean(w.previous)||s.exists()&&s.data()?.revision!==w.previous?.revision)throw conflict()
+    }
+    if(command.kind==='payment'&&command.slipHash){
+      const target=result.entries.find(({entry})=>entry.slipHash===command.slipHash&&entry.status==='settled')
+      if(!target||command.edit||command.remove||command.existing||target.entry.id!==command.id)throw Error('กรุณาตรวจสอบรายการชำระเดิม')
+      await claimSlip(tx,db,uid,command.slipHash,target.entry.id)
     }
     for(const w of result.writes){
       const ref=doc(db,root+'/'+w.path)

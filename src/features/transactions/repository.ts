@@ -1,3 +1,4 @@
+import { claimSlip } from '../slips/repository'
 import type { Workspace } from '../settings/schema'
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, where } from 'firebase/firestore'
 import type { Transaction, Firestore, QueryConstraint, QueryDocumentSnapshot } from 'firebase/firestore'
@@ -111,6 +112,7 @@ export async function saveEntry(uid:string,change:EntryChange,incomeScenario?:{i
       }else if(check)throw Error('ใบแจ้งยอดเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่')
       return {guard,snapshot,cycle,key}
     }))
+    if(fields.slipHash&&!previous)await claimSlip(tx,db,uid,fields.slipHash,change.id)
     const now=Timestamp.now()
     const next:Entry={...fields,id:change.id,schemaVersion:1,revision:(previous?.revision??0)+1,
       deletedAt:change.remove?now:null,createdAt:previous?.createdAt??now,updatedAt:now}

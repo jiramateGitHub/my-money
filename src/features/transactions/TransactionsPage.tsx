@@ -1,3 +1,6 @@
+import { SlipDialog } from '../slips/SlipDialog'
+import { linkSlip } from '../slips/repository'
+import { ScanLine } from 'lucide-react'
 import { PurchaseLink,SplitExpense } from './PurchaseLink'
 import { tripTransactionsScope } from './repository'
 import { PeriodPresets } from '../../components/PeriodPresets'
@@ -59,6 +62,12 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     const month=params.get('month')??''
     return /^[1-9][0-9]{3}-(0[1-9]|1[012])$/.test(month)?month:currentMonth()
   })
+  const [slips,setSlips]=useState(false)
+  async function attachSlip(hash:string,time:string,entry:Entry){
+    await linkSlip(uid,hash,time,entry)
+    await Promise.all([transactionsKey(uid,entry.month),tripTransactionsScope(uid),planningKey(uid)].map(queryKey=>queryClient.invalidateQueries({queryKey})))
+    setNotice('เชื่อมสลิปกับรายการเดิมแล้ว ไม่มีการเพิ่มยอด')
+  }
   const paylaterOpen=params.get('paylater')==='1'
   function closePayLater(){
     setParams({tab},{replace:true})
@@ -204,7 +213,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     subcategoryOptions.find(c=>c.id===filters.subcategoryId)?.name,
   ].filter(Boolean)
   return <>
-    <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button className="button" type="button" onClick={()=>setParams({paylater:'1',tab})}>อัปเดต Pay Later</button><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
+    <header className="page-heading section-banner ledger-heading"><h1>รายการรับจ่าย</h1><div className="heading-actions"><button type="button" className="button" onClick={()=>setSlips(true)}><ScanLine size={18}/>อ่านสลิป</button><button className="button" type="button" onClick={()=>setParams({paylater:'1',tab})}>อัปเดต Pay Later</button><button className="button" type="button" onClick={()=>openEditor('income')}><Plus size={17}/>รายรับ</button><button className="button primary" type="button" onClick={()=>openEditor('expense')}><Plus size={17}/>รายจ่าย</button></div></header>
+    {slips&&<SlipDialog key={uid} uid={uid} workspace={workspace} history={history} events={[...events.values()]} save={save} pay={savePlanning} link={attachSlip} close={()=>setSlips(false)}/>}
     {tab==='all'&&workspace.trips.items.length>0&&<label className="checkline small"><input type="checkbox" checked={travel} onChange={e=>setTravel(e.target.checked)}/>โหมดเที่ยว · ใช้ทริปล่าสุดกับรายจ่ายใหม่ในหน้านี้ {travel&&workspace.trips.items.find(t=>t.id===lastExpenseTripId)?.name}</label>}
     {notice&&<p className="success-text" role="status">{notice}</p>}
     {convertId&&(scenarioQuery.isError||scenarioQuery.isSuccess&&!convertScenario||convertScenario?.convertedId)&&<p role="alert" className="notice">สถานการณ์ไม่พร้อมใช้งานหรือถูกแปลงแล้ว <button className="button compact" onClick={closeEditor}>กลับไปรายการ</button></p>}

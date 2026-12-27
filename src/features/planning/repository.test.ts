@@ -35,6 +35,15 @@ describe('planning commit revision guards (mock SDK)',()=>{
   await expect(commitPlanning('test-owner',emptyPlanning(),ws,command,conversion)).rejects.toThrow()
   expect(db.writes).toBe(count)
  })
+ it('reserves a slip with a partial payment and rejects another payment with the same slip',async()=>{
+  const slipHash='d'.repeat(64)
+  const command={kind:'payment' as const,eventId:'bill',id:'payment',date:'2026-12-09',amount:400,methodId:'bank',slipHash}
+  const r=await commitPlanning('test-owner',data,ws,command)
+  expect(r.entries[0].entry.slipHash).toBe(slipHash)
+  expect(db.docs.get(root+'/slipReferences/'+slipHash)).toEqual({transactionId:'payment'})
+  await expect(commitPlanning('test-owner',r.data,ws,{...command,id:'retry'})).rejects.toThrow('เคยบันทึก')
+  expect(db.writes).toBe(3)
+ })
  it('writes actual and plan revision in one transaction',async()=>{
   const r=await commitPlanning('test-owner',data,ws,{kind:'payment',eventId:'bill',id:'payment',date:'2026-12-09',amount:400,methodId:'cash'})
   expect(db.writes).toBe(2);expect(db.docs.get(root+'/plans/bill')?.revision).toBe(2);expect(r.entries[0].entry.occurrenceId).toBe('bill')

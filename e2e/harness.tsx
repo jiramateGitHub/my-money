@@ -1,3 +1,4 @@
+import { SlipDialog } from '../src/features/slips/SlipDialog'
 import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -56,6 +57,10 @@ function Harness(){
   const events=useMemo(()=>buildOccurrences(planning,workspace,today),[ ])
   return <main className="page-content">
     <p className="small muted">ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง</p>
+    {view==='slips'&&!notice&&<SlipDialog uid="test" workspace={workspace} events={[...events.values()]} history={[]}
+      check={async()=>({duplicate:false,matches:[]})} close={()=>{}}
+      link={async()=>setNotice('linked')} pay={async()=>setNotice('paid')}
+      save={async change=>setNotice('saved '+change.fields.amountMinor+' '+change.fields.date)}/>}
     {notice&&<p role="status">{notice}</p>}
     {view==='rename'&&<PlanEditor workspace={workspace} original={contract} onClose={()=>{}} save={async plan=>{
       if(plan.kind==='installment')setNotice(plan.name+' '+plan.terms.rows.reduce((s,row)=>s+row.amountMinor,0))

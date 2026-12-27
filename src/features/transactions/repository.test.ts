@@ -1,3 +1,4 @@
+import { checkSlip,linkSlip } from '../slips/repository'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveScenario } from '../planning/scenarios'
 import { auditNew } from '../planning/domain'
@@ -43,6 +44,27 @@ function fields(change:Partial<EntryDraft>={}){
 }
 beforeEach(()=>{store.docs.clear();store.reads=0;store.writes=0;store.queryCalls=0})
 describe('transaction repository (mock SDK)',()=>{
+  it('guards a slip across devices, even after soft delete',async()=>{
+    const slipHash='a'.repeat(64)
+    const change={id:'first',fields:{...fields(),slipHash,slipTime:'11:22'}}
+    const original=await saveEntry('test-owner',change)
+    expect(store.docs.get(root+'/slipReferences/'+slipHash)).toEqual({transactionId:'first'})
+    await expect(saveEntry('test-owner',{...change,id:'another'})).rejects.toThrow('เคยบันทึก')
+    await saveEntry('test-owner',{...change,original,remove:true})
+    expect((await checkSlip('test-owner',slipHash,today,100)).duplicate).toBe(true)
+    await expect(saveEntry('test-owner',{...change,id:'third'})).rejects.toThrow('เคยบันทึก')
+    expect(store.writes).toBe(3)
+  })
+  it('links a matching manual row without changing its amount or import key',async()=>{
+    const entry=await saveEntry('test-owner',{id:'manual',fields:{...fields(),importKey:'previous'}})
+    const hash='b'.repeat(64)
+    const result=await checkSlip('test-owner',hash,today,100)
+    expect(result.matches.map(m=>m.id)).toEqual(['manual'])
+    await linkSlip('test-owner',hash,'',entry)
+    expect(store.docs.get(root+'/transactions/manual')).toMatchObject({amountMinor:100,slipHash:hash,importKey:'previous',revision:2})
+    await expect(linkSlip('test-owner','c'.repeat(64),'',entry)).rejects.toThrow()
+    expect(store.writes).toBe(3)
+  })
   it('converts income with its current scenario revision and rejects a stale second tab',async()=>{
     const input={...auditNew(),id:'bonus',name:'bonus',kind:'income' as const,payload:{date:today,amountMinor:25000},convertedId:null}
     const first=await saveScenario('test-owner',input)

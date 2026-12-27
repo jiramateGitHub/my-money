@@ -12,6 +12,8 @@ const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/)
 const reference = z.string().min(1).max(300).refine(value => !value.includes('/'))
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
 export const transactionFields = z.object({
+  slipHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  slipTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   date:isoDate, month, title:z.string().trim().min(1,'กรุณาระบุชื่อรายการ').max(120),
   type:z.enum(['income','expense']), amountMinor:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   status:z.enum(['settled','pending']), categoryId:id, subcategoryId:id.nullable(), paymentMethodId:id.nullable(),
@@ -67,7 +69,7 @@ export function makeFields(draft:EntryDraft,workspace:Workspace,original?:Entry,
     (original?.cardId===method.id&&original.date===draft.date&&original.billingMonth&&original.cardDue?
       {billingMonth:original.billingMonth,cardDue:original.cardDue}:cardCycle(draft.date,method.card)):null
   if(draft.treatment==='installmentPurchase')throw new Error('รายการผ่อนต้องบันทึกผ่านแบบฟอร์มผ่อนสินค้า')
-  const fields:EntryFields={...draft,tripId:draft.type==='expense'?draft.tripId??null:null,month:draft.date.slice(0,7),cardId:cycle?method!.id:null,
+  const fields:EntryFields={...draft,...(original?.slipHash?{slipHash:original.slipHash,...(original.slipTime?{slipTime:original.slipTime}:{})}:{}),tripId:draft.type==='expense'?draft.tripId??null:null,month:draft.date.slice(0,7),cardId:cycle?method!.id:null,
     billingMonth:cycle?.billingMonth??null,cardDue:cycle?.cardDue??null,occurrenceId:null,planId:null,statementId:null,originPlanId:original?.originPlanId??null,
     planningRelevant:isPlanningRelevant({...draft,occurrenceId:null,originPlanId:original?.originPlanId??null}),importKey:original?.importKey??null}
   if(original?.replacesIncome){
