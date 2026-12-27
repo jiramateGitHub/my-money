@@ -42,6 +42,7 @@
   .slip-picture:has([aria-expanded=true]) { flex-direction:column; }
   .slip-original[aria-expanded=false] span { display:block;position:relative;overflow:hidden;aspect-ratio:5/1;border-radius:8px; }
   .slip-original[aria-expanded=false] img { position:absolute;max-width:none;max-height:none;width:175%;left:-29%;top:-700%; }
+  .slip-original[data-bank="006"][aria-expanded=false] img { width:180%;left:-77%;top:-870%; }
   .slip-review input,.slip-review select { font-size:16px; }
   .slip-dialog form.slip-review { padding:12px 14px 0; }
   .slip-actions { padding-bottom:max(12px,env(safe-area-inset-bottom)); }

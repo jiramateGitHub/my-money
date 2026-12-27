@@ -14,7 +14,7 @@ test('local K PLUS review keeps drafts, checks before saving and supports narrow
   // Isolate layout and the confirmation flow from changes to the OCR model.
   await page.route('**/features/slips/read.ts*',route=>route.fulfill({contentType:'text/javascript',body:`
     export async function openReader(){return {close(){},async read(file){
-      return {amount:'427.22',date:'2026-12-10',time:'15:30',bank:'กสิกรไทย',heading:'โอนเงินสำเร็จ',
+      return {code:'004',amount:'427.22',date:'2026-12-10',time:'15:30',bank:'กสิกรไทย',heading:'โอนเงินสำเร็จ',
         sender:'',payee:'',fee:'0.00',qr:'TEST000000'+file.size,printed:'TEST000000'+file.size}
     }}}
   `}))
@@ -37,4 +37,32 @@ test('local K PLUS review keeps drafts, checks before saving and supports narrow
   await expect(page.getByText(/saved/)).toHaveCount(0)
   await page.getByRole('button',{name:/ยืนยันรายจ่าย/}).click()
   await expect(page.getByText('saved 43210 2026-12-10')).toBeVisible()
+})
+
+test('KTB and K PLUS can share a reference and a self transfer can be skipped without saving',async({page})=>{
+  await page.setViewportSize({width:360,height:760})
+  await page.goto('/e2e/harness.html?view=slips')
+  await page.route('**/features/slips/read.ts*',route=>route.fulfill({contentType:'text/javascript',body:`
+    export async function openReader(){return {close(){},async read(file){
+      const ktb=file.name==='ktb.png'
+      return {code:ktb?'006':'004',amount:'8.49',date:'2026-12-10',time:'15:12',bank:ktb?'กรุงไทย':'กสิกรไทย',
+        heading:'โอนเงินสำเร็จ',sender:'นายทดสอบดี ก***',payee:ktb?'นาย ทดสอบดี กขค':'ร้านค้า',
+        toBank:'กสิกรไทย',fee:'0.00',qr:'A12abc12345678901',printed:'A12abc12345678901'}
+    }}}
+  `}))
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])
+  await page.locator('input[multiple]').setInputFiles(['ktb.png','kplus.png'].map(name=>({name,mimeType:'image/png',buffer:Buffer.from(image,'base64')})))
+  await expect(page.getByText('KTB → กสิกรไทย')).toBeVisible()
+  const kind=page.getByRole('combobox',{name:'ประเภทรายการ'})
+  await expect(kind).toHaveValue('self')
+  await expect(page.getByRole('button',{name:'ตรวจรายการซ้ำ'})).toHaveCount(0)
+  await kind.selectOption('expense')
+  await expect(page.getByRole('checkbox',{name:'ยืนยันว่าไม่ใช่การโอนให้ตัวเอง'})).not.toBeChecked()
+  await kind.selectOption('self')
+  await page.locator('.slip-strip button').nth(1).click()
+  await expect(kind).toHaveValue('expense')
+  await page.locator('.slip-strip button').first().click()
+  await page.getByRole('button',{name:/ข้ามโดยไม่เพิ่มยอด/}).click()
+  await expect(page.getByText('KBank → กสิกรไทย')).toBeVisible()
+  await expect(page.getByText(/saved|linked|paid/)).toHaveCount(0)
 })

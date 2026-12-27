@@ -9,7 +9,7 @@ import type { PlanningCommand } from '../planning/repository'
 import type { EntryChange } from '../transactions/repository'
 import { makeFields, suggestCategory, type Entry } from '../transactions/domain'
 import { defaultTransferId } from '../transactions/entryPresentation'
-import { classify, referenceHash, type SlipRead } from './domain'
+import { bankNames, classify, referenceHash, type SlipRead } from './domain'
 import { checkSlip } from './repository'
 import './slips.css'
 
@@ -85,16 +85,16 @@ export function SlipDialog(props:Props){
     <button type="button" className="button primary" disabled={busy} onClick={()=>gallery.current?.click()}><FileImage size={18}/>เลือกรูป</button>
     <button type="button" className="button" disabled={busy} onClick={()=>camera.current?.click()}><Camera size={18}/>ถ่ายรูป</button>
   </>
-  return <dialog ref={dialog} className="editor slip-dialog" aria-label="อ่านสลิป KBank"
+  return <dialog ref={dialog} className="editor slip-dialog" aria-label="อ่านสลิป KBank / KTB"
     onCancel={e=>{e.preventDefault();if(!busy)props.close()}}
     onPaste={e=>{if(e.clipboardData.files.length){e.preventDefault();add(e.clipboardData.files)}}}
     onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(e.dataTransfer.files)}}>
-    <header className="editor-header"><div><h2>อ่านสลิป KBank</h2><p className="muted">ตรวจยอดเงินก่อนบันทึกทีละใบ</p></div>
+    <header className="editor-header"><div><h2>อ่านสลิป KBank / KTB</h2><p className="muted">ตรวจยอดเงินก่อนบันทึกทีละใบ</p></div>
       <button type="button" className="icon-button" aria-label="ปิด" disabled={busy} onClick={props.close}><X size={20}/></button></header>
     <input hidden ref={gallery} type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>{add(e.target.files);e.target.value=''}}/>
     <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>{add(e.target.files);e.target.value=''}}/>
     {!current?<div className="slip-drop">
-      <ScanLine size={42}/><h3>วางรูปสลิป K PLUS ที่นี่</h3>
+      <ScanLine size={42}/><h3>วางสลิป K PLUS หรือ Krungthai NEXT</h3>
       <p>ลากไฟล์หรือกด Ctrl + V · สูงสุด 10 รูป</p>
       <div className="heading-actions">{buttons}</div>
       <small><ShieldCheck size={17}/> อ่านบนเครื่อง ไม่อัปโหลดหรือเก็บรูป</small>
@@ -105,14 +105,14 @@ export function SlipDialog(props:Props){
       </button>)}{buttons}</div>
       {items.map((item,index)=><div className="slip-layout" key={item.id} hidden={item!==current}>
         <div className="slip-picture">
-          {item===current&&<button type="button" className="slip-original" aria-expanded={zoom===item.id}
+          {item===current&&<button type="button" className="slip-original" data-bank={item.result?.code} aria-expanded={zoom===item.id}
             onClick={()=>setZoom(zoom===item.id?'':item.id)}>
             <span><img alt="สลิปต้นฉบับ" src={item.url}/></span>
             <small>{zoom===item.id?'ย่อรูป':'ดูสลิปเต็มใบ'}</small>
           </button>}
           <button type="button" className="button compact" disabled={busy} onClick={()=>remove(item)}>นำรูปออก</button></div>
-        {item.result?<Review {...props} read={item.result} busy={busy} setBusy={setBusy} done={done}
-          repeated={!!item.result.qr&&items.slice(0,index).some(i=>i.result?.qr===item.result?.qr)}/>:
+        {item.result?<Review {...props} read={item.result} busy={busy} setBusy={setBusy} done={done} skip={()=>remove(item)}
+          repeated={!!item.result.qr&&items.slice(0,index).some(i=>i.result?.code===item.result?.code&&i.result?.qr.toUpperCase()===item.result?.qr.toUpperCase())}/>:
           <p className="slip-loading" role="status">{item.error??<><LoaderCircle className="animate-spin"/>กำลังอ่านบนเครื่อง… ครั้งแรกอาจใช้เวลาสักครู่</>}</p>}
       </div>)}
     </>}
@@ -121,9 +121,11 @@ export function SlipDialog(props:Props){
 }
 
 type Kind='income'|'expense'|'payment'|'self'
-type ReviewProps=Props&{read:SlipRead;busy:boolean;setBusy:(busy:boolean)=>void;done:()=>void;repeated:boolean}
-function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkSlip,busy,setBusy,done,repeated}:ReviewProps){
-  const predicted=classify(read.sender,read.payee)
+type ReviewProps=Props&{read:SlipRead;busy:boolean;setBusy:(busy:boolean)=>void;done:()=>void;skip:()=>void;repeated:boolean}
+function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkSlip,busy,setBusy,done,skip,repeated}:ReviewProps){
+  const predicted=classify(read.sender,read.payee,read.toBank)
+  const sourceName=bankNames[read.code]
+  const fallbackTitle='โอนเงิน '+sourceName
   const [kind,setKind]=useState<Kind>(predicted)
   const [amount,setAmount]=useState(read.amount)
   const [date,setDate]=useState(read.date)
@@ -134,8 +136,10 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
   const [sub,setSub]=useState('')
   const [trip,setTrip]=useState('')
   const banks=ws.methods.items.filter(m=>!m.archived&&m.kind==='bank')
-  const kb=banks.filter(m=>/kbank|กสิกร|kasikorn/i.test(m.name+' '+m.provider))
-  const [bank,setBank]=useState(kb.length===1?kb[0].id:defaultTransferId(ws)??'')
+  const pattern=read.code==='006'?/ktb|กรุงไทย|krung\s*thai/i:/kbank|กสิกร|kasikorn/i
+  const matching=banks.filter(m=>pattern.test(m.name+' '+m.provider))
+  const generic=banks.find(m=>m.id===defaultTransferId(ws)&&m.name.trim()==='โอนเงิน'&&!m.provider)
+  const [bank,setBank]=useState(matching.length===1?matching[0].id:generic?.id??'')
   const [bill,setBill]=useState('')
   const [error,setError]=useState('')
   const [review,setReview]=useState<(Awaited<ReturnType<typeof checkSlip>>&{hash:string;minor:number})|null>(null)
@@ -151,7 +155,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
     .sort((a,b)=>Number(/tiktok/i.test(read.payee)&&/tiktok/i.test(b.name))-Number(/tiktok/i.test(read.payee)&&/tiktok/i.test(a.name))||a.due.localeCompare(b.due))
   const event=bills.find(e=>e.id===bill)
   const existing=review?.matches.find(m=>'link:'+m.id===choice)
-  const blocked=read.foreign||(!read.qr&&!read.bank.includes('กสิกรไทย'))||repeated
+  const blocked=read.foreign||repeated
   const label=kind==='payment'?'ชำระบิล':kind==='income'?'รายรับ':'รายจ่าย'
   async function submit(){
     if(lock.current||blocked||kind==='self'||review?.duplicate)return
@@ -160,7 +164,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
       const minor=parseMinor(amount)
       if(minor<=0)throw Error('ยอดเงินต้องมากกว่า 0 บาท')
       if(!review){
-        const hash=await referenceHash(ref)
+        const hash=await referenceHash(ref,read.code)
         const result=await check(uid,hash,date,minor)
         if(!result.duplicate&&!result.matches.length){
           if(normal&&!cat)throw Error('กรุณาเลือกหมวดหมู่')
@@ -178,21 +182,21 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
         if(!event)throw Error('เลือกบิลที่ต้องการชำระ')
         await pay({kind:'payment',eventId:event.id,id,amount:minor,date,methodId:bank,...slip})
       }else{
-        const fields=makeFields({type:kind,amountMinor:minor,date,title:title.trim()||'โอนเงิน KBank',paymentMethodId:bank,
+        const fields=makeFields({type:kind,amountMinor:minor,date,title:title.trim()||fallbackTitle,paymentMethodId:bank,
           categoryId:cat,subcategoryId:subId||null,tripId:trip||null,status:'settled',treatment:'ordinary',note:''},ws)
         await save({id,fields:{...fields,...slip}})
       }
       done()
     }catch(err){setError(dataError(err));setReview(null)}finally{lock.current=false;setBusy(false)}
   }
-  if(blocked)return <p className="slip-loading" role="alert">{repeated?'สลิปซ้ำกับใบก่อนหน้าในชุดนี้':'ไม่พบรูปแบบสลิป KBank ที่รองรับ กรุณาตรวจรูปต้นฉบับ'}</p>
+  if(blocked)return <p className="slip-loading" role="alert">{repeated?'สลิปซ้ำกับใบก่อนหน้าในชุดนี้':'ไม่พบรูปแบบสลิป KBank หรือ KTB ที่รองรับ กรุณาตรวจรูปต้นฉบับ'}</p>
   return <form className="slip-review" onSubmit={e=>{e.preventDefault();void submit()}}>
     <fieldset disabled={busy}>
       {review?<div className="slip-confirm">
         <h3>{review.duplicate?'เคยบันทึกสลิปนี้แล้ว':'ตรวจสอบก่อนบันทึก'}</h3>
         <strong>{money(review.minor)}</strong>
         <p>{dateLabel(date)} {time} · {banks.find(m=>m.id===bank)?.name}</p>
-        <p>{label} · {kind==='payment'?event?.name||'ยังไม่ได้เลือกบิล':title||'โอนเงิน KBank'}</p>
+        <p>{label} · {kind==='payment'?event?.name||'ยังไม่ได้เลือกบิล':title||fallbackTitle}</p>
         {normal&&<p>{ws.categories.items.find(c=>c.id===cat)?.name??'ยังไม่ได้เลือกหมวดหมู่'} {trip&&' · '+ws.trips.items.find(t=>t.id===trip)?.name}</p>}
         {event&&kind==='payment'&&<p>ครบกำหนด {dateLabel(event.due)} · {event.remaining>=review.minor?'เหลือหลังชำระ '+money(event.remaining-review.minor):'ยอดเกินคงเหลือ'}</p>}
         {review.duplicate?<p className="notice">เลขที่รายการนี้ถูกใช้แล้ว รวมถึงรายการที่ลบไปแล้ว ระบบจะไม่เพิ่มยอดซ้ำ</p>:
@@ -202,6 +206,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
             {m.title} · {m.slipHash?'มีสลิปแล้ว':m.status==='pending'?'รอดำเนินการ':m.treatment!=='ordinary'||m.type!==(kind==='income'?'income':'expense')?'ต่างประเภท':'เชื่อมโดยไม่เพิ่มยอด'}</label>)}
           <label className="checkline"><input type="radio" name="existing" checked={choice==='new'} onChange={()=>setChoice('new')}/>เป็นคนละรายการ ยืนยันเพิ่มยอดใหม่</label></>:<p className="success-text">ไม่พบเลขที่รายการซ้ำหรือยอดตรงกันในวันที่เลือก</p>}
       </div>:<>
+        <p className="full small muted">{sourceName}{read.toBank&&' → '+read.toBank}{read.toDigits&&' ••• '+read.toDigits}</p>
         <label className="field full slip-amount">ยอดเงิน (บาท)<input required inputMode="decimal" value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value)}/></label>
         {read.fee!=='0.00'&&<p className="notice full">ตรวจค่าธรรมเนียม {read.fee} ระบบไม่บวกเพิ่มให้</p>}
         <label className="field">วันที่<input type="date" required max={bangkokToday()} value={date} onChange={e=>setDate(e.target.value)}/></label>
@@ -209,9 +214,9 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
         {read.heading.includes('ชำระ')&&kind==='expense'&&predicted==='expense'&&<label className="checkline full"><input required type="checkbox"/>ตรวจแล้วว่าเป็นรายจ่ายใหม่ ไม่ใช่การชำระบิลเดิม</label>}
         <label className="field full">ประเภทรายการ<select value={kind} onChange={e=>{setKind(e.target.value as Kind);setCategory('');setSub('');setTrip('')}}>
           <option value="expense">รายจ่าย</option><option value="payment">ชำระบัตร / หนี้ / Pay Later</option><option value="self">โอนระหว่างบัญชีตัวเอง</option><option value="income">รายรับ</option></select></label>
-        {kind==='self'?<p className="notice full">โอนให้ตัวเอง ไม่บันทึกรายรับหรือรายจ่าย กดนำรูปออกเพื่อข้ามใบนี้</p>:<>
+        {kind==='self'?<p className="notice full">{predicted==='self'?'อาจเป็นการโอนให้ตัวเอง · ':''}ตรวจบัญชีปลายทางอีกครั้ง หากเป็นบัญชีของคุณให้ข้ามใบนี้ หากโอนให้ผู้อื่นให้เปลี่ยนประเภทรายการ</p>:<>
           {predicted!==kind&&predicted!=='expense'&&<label className="checkline full"><input required type="checkbox"/>ยืนยันว่าไม่ใช่{predicted==='payment'?'การชำระหนี้':'การโอนให้ตัวเอง'}</label>}
-          {normal?<><label className="field full">ชื่อรายการ (ไม่บังคับ)<input value={title} maxLength={120} placeholder="โอนเงิน KBank" onChange={e=>setTitle(e.target.value)}/></label>
+          {normal?<><label className="field full">ชื่อรายการ (ไม่บังคับ)<input value={title} maxLength={120} placeholder={fallbackTitle} onChange={e=>setTitle(e.target.value)}/></label>
             <label className="field full">หมวดหมู่{!category&&suggestion?' · แนะนำจากประวัติ':''}<select value={cat} onChange={e=>{setCategory(e.target.value);setSub('')}}>
               <option value="">เลือกหมวดหมู่</option>{ws.categories.items.filter(c=>!c.archived&&c.type===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             {!!children.length&&<label className="field full">หมวดย่อย<select value={subId} onChange={e=>{setCategory(cat);setSub(e.target.value)}}><option value="">ไม่ระบุ</option>{children.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
@@ -220,7 +225,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
           <label className="field full">บัญชีที่ใช้<select required value={bank} onChange={e=>setBank(e.target.value)}><option value="">เลือกบัญชีธนาคาร</option>{banks.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
           <details className="full small" open={!read.qr||read.qr!==read.printed}><summary>{read.qr?'อ่าน QR แล้ว':'อ่าน QR ไม่ได้ · ตรวจเลขที่รายการ'}</summary>
             <p>{read.heading} · {read.bank}</p><p>จาก {read.sender} ถึง {read.payee}</p>
-            <label className="field">เลขที่รายการ<input required readOnly={!!read.qr} value={ref} onChange={e=>setRef(e.target.value.trim().toUpperCase())}/></label>
+            <label className="field">เลขที่รายการ<input required readOnly={!!read.qr} value={ref} onChange={e=>setRef(e.target.value.trim())}/></label>
             {(!read.qr||read.qr!==read.printed)&&<label className="checkline"><input type="checkbox" required/>ตรวจเลขที่รายการกับรูปแล้ว</label>}
           </details>
         </>}
@@ -229,6 +234,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
     {error&&<p className="error-text" role="alert">{error}</p>}
     <div className="slip-actions">
       {review&&<button type="button" className="button" disabled={busy} onClick={()=>{setReview(null);setError('')}}>แก้ไข</button>}
+      {kind==='self'&&<button type="button" className="button primary" disabled={busy} onClick={skip}>โอนให้ตัวเอง · ข้ามโดยไม่เพิ่มยอด</button>}
       {kind!=='self'&&!review?.duplicate&&<button type="submit" className="button primary" disabled={busy||!!review&&!choice}>
         {busy?<LoaderCircle className="animate-spin" size={17}/>:<Check size={17}/>}{review?existing?'เชื่อมรายการเดิม':'ยืนยัน'+label+' '+money(review.minor):'ตรวจรายการซ้ำ'}</button>}
     </div>

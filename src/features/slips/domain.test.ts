@@ -1,10 +1,24 @@
 import { expect, it } from 'vitest'
-import { classify, kbankRef, referenceHash, slipDate, slipMoney } from './domain'
+import { classify, miniQr, referenceHash, slipDate, slipMoney } from './domain'
 
 it('accepts a K PLUS reference only with matching lengths, bank and checksum',()=>{
   const payload='00390006000001010300402181111111111111111115102TH91043882'
-  expect(kbankRef(payload)).toBe('1'.repeat(18))
-  for(const modified of [payload.slice(1),payload.replace('3882','3883'),payload.replace('00402','00602'),'https://example.org'])expect(kbankRef(modified)).toBe('')
+  expect(miniQr(payload)).toEqual({code:'004',ref:'1'.repeat(18)})
+  for(const modified of [payload.slice(1),payload.replace('3882','3883'),payload.replace('00402','00602'),'https://example.org'])expect(miniQr(modified)).toBeNull()
+})
+it('validates KTB mixed-case references and scopes reservations by source bank',async()=>{
+  const payload='0038000600000101030060217A12abc123456789015102TH9104BD2C'
+  const ref='A12abc12345678901'
+  expect(miniQr(payload)).toEqual({code:'006',ref})
+  expect(miniQr(payload.toUpperCase())).toBeNull()
+  expect(await referenceHash(ref,'006')).toBe(await referenceHash(ref.toUpperCase(),'006'))
+  expect(await referenceHash(ref,'006')).not.toBe(await referenceHash(ref,'004'))
+})
+it('flags masked names only with a substantial shared prefix and a known destination',()=>{
+  expect(classify('นายทดสอบดี ก***','นาย ทดสอบดี กขค','กสิกรไทย')).toBe('self')
+  expect(classify('นายทดสอบดี ก***','นาย คนอื่น','กสิกรไทย')).toBe('expense')
+  expect(classify('นายก***','นายกขค','กรุงไทย')).toBe('expense')
+  expect(classify('นายทดสอบดี ก***','นาย ทดสอบดี กขค')).toBe('expense')
 })
 it('keeps satang and rejects ambiguous amounts',()=>{
   expect(slipMoney('1,234.50')).toBe('1234.50')
@@ -23,7 +37,7 @@ it('routes possible internal transfers and Pay Later separately',()=>{
   expect(classify('','TikTok PaylLater')).toBe('payment')
 })
 it('does not discard leading zeroes or store the reference literally',async()=>{
-  const a=await referenceHash('000012345678')
+  const a=await referenceHash('000012345678','004')
   expect(a).toMatch(/^[0-9a-f]{64}$/)
-  expect(a).not.toEqual(await referenceHash('0012345678'))
+  expect(a).not.toEqual(await referenceHash('0012345678','004'))
 })
