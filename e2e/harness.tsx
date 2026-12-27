@@ -6,7 +6,7 @@ import PlanningPage from '../src/features/planning/PlanningPage'
 import DashboardPage from '../src/features/overview/DashboardPage'
 import ReportsPage from '../src/features/overview/ReportsPage'
 import { PlanEditor } from '../src/features/planning/PlanEditor'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import '../src/index.css'
 import { seedWorkspace } from '../src/features/settings/schema'
 import { EntryEditor } from '../src/features/transactions/EntryEditor'
@@ -32,7 +32,11 @@ const planning={
 const client=new QueryClient({defaultOptions:{queries:{enabled:false,staleTime:Infinity}}})
 const month=today.slice(0,7)
 const first=shiftMonth(month,1)+'-10'
-client.setQueryData(['uid','test','planningInputs'],planning)
+const drill=location.search.includes('view=drill')
+const phone=planning.plans[0]
+client.setQueryData(['uid','test','planningInputs'],drill?{...planning,
+  statements:[{...auditNew(),id:'card:'+month,cardId:'card',billingMonth:month,dueDate:today,purchasesMinor:500000,feesMinor:0,openingBalanceMinor:0,carriedFrom:[],minimumMinor:null,plannedPaymentMinor:150000,covered:[],note:''}],
+  plans:[{...phone,terms:{...phone.terms,rows:phone.terms.rows.map((r,i)=>({...r,dueDate:shiftMonth(month,i+1)+'-10'}))}}]}:planning)
 client.setQueryData(['uid','test','scenarios'],[
   {...auditNew(),name:'ทดลองเงินกู้',kind:'cashAdvance',id:'loan',convertedId:null,payload:{date:today,first,amount:3000000,count:12,mode:'zero',fee:90000,feeSettlement:'withheld',categoryId:'shopping',methodId:'card'}},
   {...auditNew(),name:'เงินกู้เดือนหน้า',kind:'cashAdvance',id:'future',convertedId:null,payload:{date:first,first:shiftMonth(month,2)+'-10',amount:3000000,count:12,mode:'zero',fee:90000,feeSettlement:'withheld',categoryId:'shopping',methodId:'card'}},
@@ -57,6 +61,7 @@ function Harness(){
       if(plan.kind==='installment')setNotice(plan.name+' '+plan.terms.rows.reduce((s,row)=>s+row.amountMinor,0))
     }}/>}
     {(view==='transactions'||view==='income')&&<TransactionsPage uid="test" workspace={workspace}/>}
+    {drill&&<Routes><Route path="/planning" element={<PlanningPage uid="test" workspace={workspace}/>}/><Route path="/transactions" element={<TransactionsPage uid="test" workspace={workspace}/>}/></Routes>}
     {view==='planning'&&<PlanningPage uid="test" workspace={workspace}/>}
     {view==='dashboard'&&<DashboardPage uid="test" workspace={workspace}/>}
     {view==='reports'&&<ReportsPage uid="test" workspace={workspace}/>}
@@ -69,4 +74,4 @@ function Harness(){
   </main>
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={[location.search.includes('view=income')?'/transactions?add=income&convert=bonus':'/transactions?tab=debt']}><Harness/></MemoryRouter></QueryClientProvider></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={[drill?'/planning':location.search.includes('view=income')?'/transactions?add=income&convert=bonus':'/transactions?tab=debt']}><Harness/></MemoryRouter></QueryClientProvider></StrictMode>)

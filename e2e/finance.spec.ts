@@ -167,3 +167,32 @@ test('legacy plan shows purchase price instead of the monthly payment',async({pa
   await expect(page.getByRole('textbox',{name:/ราคาซื้อรวม/})).toHaveValue('12000.00')
   await expect(page.getByRole('checkbox',{name:/ตรวจแล้ว/})).not.toBeChecked()
 })
+
+test('monthly forecast drills down into installments, comparisons and the matching editors',async({page})=>{
+  const open=async()=>{
+    await page.goto('/e2e/harness.html?view=drill')
+    const month=page.locator('.fc-month').nth(1)
+    await month.locator(':scope > summary').click()
+    await month.locator('summary').filter({hasText:'บัตรทดสอบ'}).click()
+    await expect(month.getByText(/งวด 1\/6/)).toBeVisible()
+    await expect(page.locator('.fc-month').nth(6)).toContainText('งวดสุดท้าย')
+    return month
+  }
+  const month=await open()
+  await page.getByRole('button',{name:'เปรียบเทียบ'}).first().click()
+  await page.locator('.fc-comparison tbody button').nth(1).click()
+  const simulation=page.locator('.fc-expanded')
+  await expect(simulation.getByRole('link')).toHaveCount(0)
+  await simulation.locator('summary').filter({hasText:'บัตรทดสอบ'}).click()
+  await expect(simulation).toContainText('ทดลองเงินกู้')
+  for(const width of [320,...widths]){
+    await page.setViewportSize({width,height:820})
+    expect(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.fc-body,.fc-month,.fc-comparison,.fc-line,summary')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.clientWidth,el.scrollWidth,el.textContent?.slice(0,25)])),String(width)).toEqual([])
+  }
+  await month.getByRole('link',{name:'ไปชำระ'}).last().click()
+  await expect(page.getByRole('dialog')).toContainText('โทรศัพท์')
+  await (await open()).getByRole('link',{name:'ไปชำระ'}).first().click()
+  await expect(page.getByRole('dialog').locator('input[inputmode=decimal]').first()).toHaveValue(/^3500(\.00)?$/)
+  await (await open()).getByRole('link',{name:'แก้ไขแผน'}).click()
+  await expect(page.getByRole('dialog').locator('input[value=โทรศัพท์]')).toBeVisible()
+})

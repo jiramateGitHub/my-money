@@ -242,6 +242,7 @@ export function forecastPreview(events:Map<string,Occurrence>,entries:Entry[],fi
     const expectedIncome=sumMinor(due.filter(s=>s.event.type==='income').map(s=>s.amount))
     const scheduledOut=sumMinor(due.filter(s=>s.event.type==='expense').map(s=>s.amount))
     const income=sumMinor([totals.actualEarned,expectedIncome]),out=sumMinor([totals.cashOut,scheduledOut,living])
-    return {month,income,out,remaining:income-out,assumptionsKnown:!!config,target:config?.targetMinor??null,actualIncome:totals.actualEarned,actualOut:totals.cashOut,financing:totals.cashIn-totals.actualEarned,expectedIncome,scheduledOut,living,budgetLimit:assumptions.livingMinor,budgetUsed:sumMinor(ordinary.map(e=>e.amount)),budgets,otherBudget:{limit:otherLimit,used:otherUsed,remaining:Math.max(0,otherLimit-otherUsed)},due}
+    const settled=actual.filter(e=>!e.deletedAt&&e.status==='settled'&&e.date<=today)
+    return {month,settled,income,out,remaining:income-out,assumptionsKnown:!!config,target:config?.targetMinor??null,actualIncome:totals.actualEarned,actualOut:totals.cashOut,financing:totals.cashIn-totals.actualEarned,expectedIncome,scheduledOut,living,budgetLimit:assumptions.livingMinor,budgetUsed:sumMinor(ordinary.map(e=>e.amount)),budgets,otherBudget:{limit:otherLimit,used:otherUsed,remaining:Math.max(0,otherLimit-otherUsed)},due}
   })
 }

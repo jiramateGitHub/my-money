@@ -27,10 +27,10 @@ export function OverduePaymentEditor({events,estimateCount,workspace,save,onClos
  </Editor>
 }
 
-export function PaymentEditor({uid,event,workspace,edit,initialEntry,save,onClose}:{uid:string;event:Occurrence;workspace:Workspace;edit?:Entry;initialEntry?:Entry;save:(c:PlanningCommand)=>Promise<void>;onClose:()=>void}){
+export function PaymentEditor({uid,event,workspace,edit,initialEntry,plannedAmount,save,onClose}:{uid:string;event:Occurrence;workspace:Workspace;edit?:Entry;initialEntry?:Entry;plannedAmount?:number;save:(c:PlanningCommand)=>Promise<void>;onClose:()=>void}){
  const id=useRef(crypto.randomUUID())
  const [date,setDate]=useState(edit?.date??initialEntry?.date??bangkokToday())
- const [amount,setAmount]=useState(minorInput(edit?.amountMinor??initialEntry?.amountMinor??event.remaining))
+ const [amount,setAmount]=useState(minorInput(edit?.amountMinor??initialEntry?.amountMinor??plannedAmount??event.remaining))
  const [method,setMethod]=useState(edit?.paymentMethodId??initialEntry?.paymentMethodId??event.pendingEntry?.paymentMethodId??'')
  const [useExisting,setUseExisting]=useState(Boolean(initialEntry))
  const [existing,setExisting]=useState<Entry|undefined>(initialEntry)

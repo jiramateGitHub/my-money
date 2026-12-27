@@ -1,4 +1,6 @@
-import { useMemo,useState } from 'react'
+import { forecastDetails, type MonthDetail } from './forecastDetails'
+import { Ending, MonthBreakdown } from './MonthBreakdown'
+import { Fragment,useMemo,useState,useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link,useNavigate } from 'react-router-dom'
 import { Calculator } from 'lucide-react'
@@ -17,8 +19,15 @@ import { WhatIfEditor } from './WhatIfEditor'
 export default function PlanningPage({uid,workspace}:{uid:string;workspace:Workspace}){
   const today=bangkokToday()
   const navigate=useNavigate()
+  const [expanded,setExpanded]=useState('')
   const [horizon,setHorizon]=useState(12)
   const [scenario,setScenario]=useState<Scenario|null>(null)
+  const comparisonPanel=useRef<HTMLElement>(null)
+  function compare(next:Scenario){
+    setExpanded('')
+    setScenario(next)
+    requestAnimationFrame(()=>comparisonPanel.current?.scrollIntoView({block:'start'}))
+  }
   const [editing,setEditing]=useState<Scenario|null>(null)
   const [whatIf,setWhatIf]=useState(false)
   const [notice,setNotice]=useState('')
@@ -57,24 +66,25 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
   if(result.isPending)return <section className="panel state-box" role="status">กำลังโหลดแผนและรายการที่เกี่ยวข้อง…</section>
   if(result.isError||calculated.error||!data)return <section className="panel state-box" role="alert"><h2>โหลดแผนไม่สำเร็จ</h2><p>{dataError(calculated.error??result.error)}</p><button className="button" onClick={()=>void result.refetch()}>ลองใหม่</button></section>
   const input=mergeEntries(data.entries,currentEntries.data??[])
-  const baseline=forecastPreview(calculated.events,input,workspace.finance,today,horizon,data.financeHistory)
-  let comparison:{month:string;before:number;after:number;surplus:number;financing:number;cumulative:number;target:number|null}[]=[]
+  const baseline=forecastDetails(forecastPreview(calculated.events,input,workspace.finance,today,horizon,data.financeHistory),data,calculated.events,workspace)
+  const comparison:{detail:MonthDetail;month:string;before:number;after:number;surplus:number;financing:number;cumulative:number;target:number|null}[]=[]
   let scenarioError=''
   if(scenario&&currentEntries.data){
     try{
       const checked=validatedScenario(scenario)
       const simulated=applyScenario(data,checked,calculated.events,today)
-      const after=forecastPreview(buildOccurrences(simulated,workspace,today,shiftMonth(currentMonth(),horizon-1)),mergeEntries(simulated.entries,currentEntries.data),workspace.finance,today,horizon,data.financeHistory)
+      const projected=buildOccurrences(simulated,workspace,today,shiftMonth(currentMonth(),horizon-1))
+      const after=forecastDetails(forecastPreview(projected,mergeEntries(simulated.entries,currentEntries.data),workspace.finance,today,horizon,data.financeHistory),simulated,projected,workspace)
       let cumulative=0
       const date=String(scenario.payload.date??scenario.payload.first??today)
-      comparison=baseline.map((row,i)=>{
+      for(const [i,row] of baseline.entries()){
         const futureLoan=date>today&&date.startsWith(row.month)?scenarioProceeds(scenario):0
         const financing=after[i].financing+futureLoan
         const before=row.remaining+row.financing
         const net=after[i].remaining+financing
         cumulative+=net-before
-        return {month:row.month,before,after:net,surplus:after[i].remaining,financing,cumulative,target:row.target}
-      })
+        comparison.push({detail:{...after[i],financing},month:row.month,before,after:net,surplus:after[i].remaining,financing,cumulative,target:row.target})
+      }
     }catch(error){scenarioError=dataError(error)}
   }
   return <>
@@ -83,13 +93,23 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
     {notice&&<p className="success-text" role="status">{notice}</p>}
     <p className="notice">การชำระจริง ยอดบิล Pay Later และการจัดการหนี้ทำได้จากหน้าบัญชีรับจ่าย หน้านี้ใช้ดูประมาณการและทดลองแผน</p>
     <section className="panel"><div className="panel-head"><h2>ประมาณการจากข้อมูลจริง</h2><button type="button" className="button compact" onClick={()=>setHorizon(horizon===6?12:6)}>{horizon===6?'ดู 12 เดือน':'ดู 6 เดือน'}</button></div>
-      {baseline.map(row=><div className="overview-row" key={row.month}><div><strong>{monthLabel(row.month)}</strong><p className="small muted">รายรับจริง {money(row.actualIncome)} · รายรับคาดการณ์ {money(row.expectedIncome)} · เงินออก {money(row.out)}</p></div><strong className={row.remaining<0?'expense-text':''}>{money(row.remaining)}</strong></div>)}
+      <p className="small muted">เลือกเดือนเพื่อดูรายการและงวดผ่อน · เงินเหลือไม่รวมเงินกู้</p>
+      {currentEntries.isPending?<p role="status">กำลังโหลดรายการ…</p>:currentEntries.data&&baseline.map((row,i)=><details className="fc-month" key={row.month}>
+        <summary><span><strong>{monthLabel(row.month)}</strong><Ending row={row}/></span>
+          <span>รายรับ <b>{money(row.income)}</b></span>
+          <span>เงินออก <b>{money(row.out)}</b></span>
+          <span>เงินเหลือ <b className={row.remaining<0?'expense-text':''}>{money(row.remaining)}</b></span>
+        </summary>
+        <MonthBreakdown row={row} previous={baseline[i-1]} workspace={workspace}/>
+      </details>)}
     </section>
-    {scenario&&<section className="panel"><div className="panel-head"><h2>ผลจำลอง · {scenario.name}</h2><button className="button compact" onClick={()=>setScenario(null)}>ปิด / รีเซ็ต</button></div>
-      {scenarioError?<div role="alert"><p className="error-text">{scenarioError}</p><button className="button compact" disabled={!!scenario.convertedId} onClick={()=>{setEditing(scenario);setWhatIf(true)}}>แก้ไขสถานการณ์</button></div>:comparison.length?<><p className="muted small">ติดลบ {comparison.filter(r=>r.after<0).length} เดือน · ต่ำกว่าเป้า {comparison.filter(r=>r.target!==null&&r.surplus<r.target).length} เดือน</p><div className="schedule-scroll"><table><caption>กระแสเงินสดสุทธิต่อเดือน รวมเงินกู้ที่ได้รับ โดยวัดเป้าเงินเหลือก่อนรวมเงินกู้</caption><thead><tr><th>เดือน</th><th>ปัจจุบัน</th><th>หลังทดลอง</th><th>ผลต่าง</th><th>ผลต่างสะสม</th></tr></thead><tbody>{comparison.map(r=><tr key={r.month}><td>{monthLabel(r.month)}</td><td>{money(r.before)}</td><td className={r.after<0?'expense-text':''}>{money(r.after)}{r.financing!==0&&<p className="small">เงินเหลือ {money(r.surplus)} · เงินกู้สุทธิ {money(r.financing)}</p>}</td><td>{money(r.after-r.before)}</td><td>{money(r.cumulative)}</td></tr>)}</tbody></table></div>
+    {scenario&&<section ref={comparisonPanel} className="panel"><div className="panel-head"><h2>ผลจำลอง · {scenario.name}</h2><button className="button compact" onClick={()=>setScenario(null)}>ปิด / รีเซ็ต</button></div>
+      {scenarioError?<div role="alert"><p className="error-text">{scenarioError}</p><button className="button compact" disabled={!!scenario.convertedId} onClick={()=>{setEditing(scenario);setWhatIf(true)}}>แก้ไขสถานการณ์</button></div>:comparison.length?<><p className="muted small">ติดลบ {comparison.filter(r=>r.after<0).length} เดือน · ต่ำกว่าเป้า {comparison.filter(r=>r.target!==null&&r.surplus<r.target).length} เดือน</p><div className="fc-comparison"><table><caption>เลือกเดือนเพื่อดูผลจำลอง · กระแสเงินสดสุทธิรวมเงินกู้ เป้าเงินเหลือคิดก่อนรวมเงินกู้</caption><thead><tr><th>เดือน</th><th>ปัจจุบัน</th><th>หลังทดลอง</th><th>ผลต่าง</th><th>ผลต่างสะสม</th></tr></thead><tbody>{comparison.map((r,i)=><Fragment key={r.month}><tr><td><button type="button" aria-expanded={expanded===r.month} onClick={()=>setExpanded(expanded===r.month?'':r.month)}>{monthLabel(r.month)} {expanded===r.month?'▴':'▾'}</button><Ending row={r.detail}/></td><td>{money(r.before)}</td><td className={r.after<0?'expense-text':''}>{money(r.after)}{r.financing!==0&&<p className="small">เงินเหลือ {money(r.surplus)} · เงินกู้สุทธิ {money(r.financing)}</p>}</td><td>{money(r.after-r.before)}</td><td>{money(r.cumulative)}</td></tr>
+        {expanded===r.month&&<tr className="fc-expanded"><td colSpan={5}><MonthBreakdown row={r.detail} base={baseline[i]} previous={comparison[i-1]?.detail} workspace={workspace}/></td></tr>}
+      </Fragment>)}</tbody></table></div>
       <div className="heading-actions"><button className="button" type="button" disabled={busy||!!scenario.convertedId} onClick={()=>void persist(scenario,'save')}>บันทึกสถานการณ์</button><button className="button" type="button" disabled={busy||!!scenario.convertedId} onClick={()=>{setEditing(scenario);setWhatIf(true)}}>แก้ไขสถานการณ์</button>{scenario.kind!=='settlement'&&!scenario.convertedId&&<button className="button primary" type="button" disabled={busy} onClick={()=>void persist(scenario,'convert')}>สร้างรายการจริง</button>}{scenario.kind==='settlement'&&<p className="small muted">การปิดหนี้จำลองยังแปลงเป็นรายการจริงอัตโนมัติไม่ได้</p>}</div></>:<p>กำลังโหลดรายการเดือนนี้…</p>}
     </section>}
-    {scenarioQuery.data&&scenarioQuery.data.length>0&&<section className="panel"><h2>สถานการณ์ที่บันทึกไว้</h2>{scenarioQuery.data.map(item=><div className="overview-row" key={item.id}><div><strong>{item.name}</strong><p className="small muted">{item.convertedId?'สร้างรายการจริงแล้ว':'ยังไม่ถูกแปลงเป็นรายการจริง'}</p></div><div className="heading-actions"><button className="button compact" type="button" disabled={busy} onClick={()=>{setError('');setScenario(item)}}>เปรียบเทียบ</button><button className="button compact danger" type="button" disabled={busy} onClick={()=>void persist(item,'delete')}>ลบ</button></div></div>)}</section>}
-    {whatIf&&<WhatIfEditor workspace={workspace} planning={data} original={editing??undefined} onClose={()=>setWhatIf(false)} onScenario={next=>{setScenario(next);setWhatIf(false);setNotice('เปรียบเทียบสถานการณ์แล้ว โดยยังไม่เปลี่ยนข้อมูลจริง')}}/>}
+    {scenarioQuery.data&&scenarioQuery.data.length>0&&<section className="panel"><h2>สถานการณ์ที่บันทึกไว้</h2>{scenarioQuery.data.map(item=><div className="overview-row" key={item.id}><div><strong>{item.name}</strong><p className="small muted">{item.convertedId?'สร้างรายการจริงแล้ว':'ยังไม่ถูกแปลงเป็นรายการจริง'}</p></div><div className="heading-actions"><button className="button compact" type="button" disabled={busy} onClick={()=>{setError('');compare(item)}}>เปรียบเทียบ</button><button className="button compact danger" type="button" disabled={busy} onClick={()=>void persist(item,'delete')}>ลบ</button></div></div>)}</section>}
+    {whatIf&&<WhatIfEditor workspace={workspace} planning={data} original={editing??undefined} onClose={()=>setWhatIf(false)} onScenario={next=>{compare(next);setWhatIf(false);setNotice('เปรียบเทียบสถานการณ์แล้ว โดยยังไม่เปลี่ยนข้อมูลจริง')}}/>}
   </>
 }

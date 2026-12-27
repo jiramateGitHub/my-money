@@ -1,13 +1,13 @@
 import { PurchaseLink } from './PurchaseLink'
 import { reviewStatement } from './statementReview'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { CalendarDays, CreditCard, Pencil, Trash2, Wallet } from 'lucide-react'
 import { bangkokToday, dateAt, shiftMonth, dateLabel, monthLabel } from '../../lib/dates'
 import { money } from '../../lib/money'
 import { sumMinor } from './domain'
 import type { Workspace, PaymentMethod } from '../settings/schema'
-import { dueFor, planLocked, planStatus, stateLabel, statementTotal } from '../planning/domain'
+import { forecastSlices, dueFor, planLocked, planStatus, stateLabel, statementTotal } from '../planning/domain'
 import { planDebtSummary } from '../planning/allocation'
 import type { Occurrence, Plan, PlanningData, Statement } from '../planning/domain'
 import { PaymentEditor, OverduePaymentEditor, AdjustEditor } from '../planning/PaymentEditor'
@@ -20,11 +20,28 @@ import type { Entry } from './domain'
 
 const kindLabels:Record<Occurrence['kind'],string>={recurring:'รายจ่ายประจำ',once:'จ่ายครั้งเดียว',installment:'ผ่อนสินค้า',down:'เงินดาวน์',statement:'ใบแจ้งยอด',estimate:'รอใบแจ้งยอด',pending:'รอดำเนินการ',income:'รายรับตามแผน',other:'รายจ่ายอื่น',paylater:'ยอดบิลรายเดือน'}
 
-type Dialog={type:'plan';plan?:Plan;kind?:Plan['kind']}|{type:'payment';event:Occurrence;edit?:Entry}|{type:'payOverdue';events:Occurrence[];estimateCount:number}|{type:'adjust';event:Occurrence}|{type:'statement';card:PaymentMethod;statement?:Statement;month?:string}|{type:'deletePayment';event:Occurrence;entry:Entry}|{type:'deleteStatement';statement:Statement}|{type:'status';plan:Plan;status:Plan['status']}|{type:'detail';plan:Plan}
+type Dialog={type:'plan';plan?:Plan;kind?:Plan['kind']}|{type:'payment';event:Occurrence;edit?:Entry;plannedAmount?:number}|{type:'payOverdue';events:Occurrence[];estimateCount:number}|{type:'adjust';event:Occurrence}|{type:'statement';card:PaymentMethod;statement?:Statement;month?:string}|{type:'deletePayment';event:Occurrence;entry:Entry}|{type:'deleteStatement';statement:Statement}|{type:'status';plan:Plan;status:Plan['status']}|{type:'detail';plan:Plan}
 
 export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy}:{uid:string;workspace:Workspace;data:PlanningData;events:Map<string,Occurrence>;month:string;onMonth:(month:string)=>void;save:(command:PlanningCommand)=>Promise<void>;busy:boolean}){
   const today=bangkokToday()
-  const [dialog,setDialog]=useState<Dialog|null>(null)
+  const [params,setParams]=useSearchParams()
+  const [dialog,setDialog]=useState<Dialog|null>(()=>{
+    const event=events.get(params.get('pay')??'')
+    if(event?.cashRemaining&&event.type==='expense'){
+      if(event.kind!=='estimate'){
+        const planned=forecastSlices(events,today).find(s=>s.event===event&&s.deferred===(params.get('slice')==='later'))
+        return planned?{type:'payment',event,plannedAmount:planned.amount}:null
+      }
+      const card=workspace.methods.items.find(m=>m.id===event.cardId&&!m.archived)
+      if(card)return {type:'statement',card,month:event.billingMonth}
+    }
+    const payment=params.get('payment')
+    if(payment)for(const source of events.values()){
+      const edit=source.payments.find(p=>p.id===payment)
+      if(edit)return {type:'payment',event:source,edit}
+    }
+    return null
+  })
   const due=dueFor(events,month,today)
   const outstanding=due.filter(e=>e.cashRemaining>0).sort((a,b)=>Number(b.due<today)-Number(a.due<today)||a.due.localeCompare(b.due))
   const overdue=outstanding.filter(e=>e.due<today)
@@ -32,7 +49,10 @@ export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy
   const history=due.filter(e=>!e.cashRemaining&&e.payments.length&&!e.statement)
   const payableOverdue=overdue.filter(e=>e.kind!=='estimate')
   const cards=workspace.methods.items.filter(m=>m.kind==='credit'&&(!m.archived||data.statements.some(s=>s.cardId===m.id)))
-  const close=()=>setDialog(null)
+  const close=()=>{
+    setDialog(null)
+    if(params.has('pay')||params.has('payment'))setParams({tab:'due',month},{replace:true})
+  }
   function pay(e:Occurrence){
     if(e.kind==='estimate'){const card=cards.find(c=>c.id===e.cardId);if(card)setDialog({type:'statement',card,month:e.billingMonth})}
     else setDialog({type:'payment',event:e})
@@ -59,7 +79,7 @@ export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy
           <button type="button" className="button compact danger" onClick={()=>setDialog({type:'deleteStatement',statement:e.statement!})}>ลบใบแจ้งยอด</button>
         </div>}{e.statement&&<p className="small muted">รอบ {monthLabel(e.statement.billingMonth)} · ก่อนหักชำระ {money(statementTotal(e.statement))}
         {card.card&&<Cutoff statement={e.statement} payments={e.payments} cutDay={card.card.cutDay}/>}</p>}</div>)}</div>)}</section>}
-    {dialog?.type==='payment'&&<PaymentEditor uid={uid} workspace={workspace} event={dialog.event} edit={dialog.edit} onClose={close} save={async c=>{await save(c);close()}}/>}
+    {dialog?.type==='payment'&&<PaymentEditor uid={uid} workspace={workspace} event={dialog.event} edit={dialog.edit} plannedAmount={dialog.plannedAmount} onClose={close} save={async c=>{await save(c);close()}}/>}
     {dialog?.type==='payOverdue'&&<OverduePaymentEditor events={dialog.events} estimateCount={dialog.estimateCount} workspace={workspace} onClose={close} save={async c=>{await save(c);close()}}/>}
     {dialog?.type==='adjust'&&<AdjustEditor event={dialog.event} onClose={close} save={async c=>{await save(c);close()}}/>}
     {dialog?.type==='statement'&&<StatementEditor card={dialog.card} data={data} events={events} original={dialog.statement} initialMonth={dialog.month} onClose={close} save={async statement=>{await save({kind:'statement',statement,create:!dialog.statement});close()}}/>}
@@ -69,8 +89,15 @@ export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy
 
 export function DebtPanel({workspace,data,events,save}:{workspace:Workspace;data:PlanningData;events:Map<string,Occurrence>;save:(command:PlanningCommand)=>Promise<void>}){
   const today=bangkokToday()
-  const [dialog,setDialog]=useState<Dialog|null>(null)
-  const close=()=>setDialog(null)
+  const [params,setParams]=useSearchParams()
+  const [dialog,setDialog]=useState<Dialog|null>(()=>{
+    const plan=data.plans.find(p=>p.id===params.get('plan'))
+    return plan?{type:'plan',plan}:null
+  })
+  const close=()=>{
+    setDialog(null)
+    if(params.has('plan'))setParams({tab:'debt'},{replace:true})
+  }
   const plans=data.plans.filter(p=>p.kind==='installment'||p.kind==='recurring'||p.kind==='once')
   const openPlans=plans.filter(p=>planDebtSummary(p,events).remainingScheduled>0||planStatus(p,events)==='active')
   const missing=openPlans.filter(p=>p.kind==='installment'&&p.terms.debtType!=='loan'&&!p.terms.originTransactionId)

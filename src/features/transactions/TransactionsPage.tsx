@@ -55,7 +55,10 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [notice,setNotice]=useState('')
   const [expandedRow,setExpandedRow]=useState<string|null>(null)
   const [tab,setTab]=useState<'all'|'due'|'debt'>(params.get('tab')==='due'?'due':params.get('tab')==='debt'?'debt':'all')
-  const [dueMonth,setDueMonth]=useState(currentMonth())
+  const [dueMonth,setDueMonth]=useState(()=>{
+    const month=params.get('month')??''
+    return /^[1-9][0-9]{3}-(0[1-9]|1[012])$/.test(month)?month:currentMonth()
+  })
   const paylaterOpen=params.get('paylater')==='1'
   function closePayLater(){
     setParams({tab},{replace:true})
@@ -66,8 +69,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const scenarioQuery=useQuery({queryKey:scenariosKey(uid),queryFn:({signal})=>loadScenarios(uid,signal),enabled:!!convertId})
   const convertScenario=scenarioQuery.data?.find(item=>item.id===convertId)
   const events=useMemo(()=>{try{return planning?buildOccurrences(planning,workspace,bangkokToday()):new Map()}catch{return new Map()}},[planning,workspace])
-  const activeEditor=editing??(params.has('add')?{type:params.get('add')==='income'?'income':'expense'} as Editing:null)
-  const closeEditor=()=>{setEditing(null);if(params.has('add'))setParams({}, {replace:true})}
+  const requestedEditor=editing??(params.has('add')?{type:params.get('add')==='income'?'income':'expense'} as Editing:null)
+  const closeEditor=()=>{setEditing(null);if(params.has('add')||params.has('entry'))setParams({}, {replace:true})}
   const openEditor=(type:Entry['type'],original?:Entry)=>{setNotice('');setEditing({type,original})}
   const months=useMemo(()=>monthsInRange(filters.start,filters.end),[filters.start,filters.end])
   const current=currentMonth(),prior=shiftMonth(current,-1)
@@ -75,7 +78,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const specificTrip=isSpecificTrip(tripId)
   const allDates=specificTrip&&!useTripDateRange
   const tripQuery=useQuery({queryKey:tripTransactionsKey(uid,tripId),queryFn:({signal})=>loadTripEntries(uid,tripId,signal),enabled:allDates})
-  const queryMonths=[...new Set([...(allDates?[]:months),...(activeEditor&&!activeEditor.original?[current,...(historyPrevious?[prior]:[])]:[])])]
+  const queryMonths=[...new Set([...(allDates?[]:months),...(requestedEditor&&!requestedEditor.original?[current,...(historyPrevious?[prior]:[])]:[])])]
   const queries=useQueries({queries:queryMonths.map(month=>({queryKey:transactionsKey(uid,month),queryFn:({signal}:{signal:AbortSignal})=>loadMonth(uid,month,signal)}))})
   const byMonth=new Map(queryMonths.map((month,i)=>[month,queries[i]]))
   const selected=allDates?[tripQuery]:months.map(month=>byMonth.get(month)!)
@@ -84,6 +87,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const problem=selected.find(result=>result.isError)
   const complete=!loading&&!problem&&selected.every(result=>result.data!==undefined)
   const entries=complete?selected.flatMap(result=>result.data??[]):[]
+  const original=entries.find(e=>e.id===params.get('entry')&&!linked(e)&&!originated(e))
+  const activeEditor=requestedEditor??(original?{original,type:original.type}:null)
   const history=[...new Map([current,prior].flatMap(month=>byMonth.get(month)?.data??queryClient.getQueryData<Entry[]>(transactionsKey(uid,month))??[]).map(entry=>[entry.id,entry])).values()]
   const historyLoading=queries.some((result,i)=>[current,prior].includes(queryMonths[i])&&result.isFetching)
   const historyProblem=queries.find((result,i)=>[current,prior].includes(queryMonths[i])&&result.isError)

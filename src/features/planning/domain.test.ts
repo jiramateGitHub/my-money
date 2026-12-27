@@ -1,3 +1,4 @@
+import { forecastDetails,expenseChanges } from './forecastDetails'
 import { describe,it,expect } from 'vitest'
 import { Timestamp } from 'firebase/firestore'
 import { seedWorkspace } from '../settings/schema'
@@ -108,4 +109,18 @@ describe('explicit monthly income replacement',()=>{
  it('does not infer a replacement from the category or amount',()=>{
    expect(preview([{...salary,replacesIncome:undefined,planningRelevant:false}])[0].income).toBe(7550000)
  })
+})
+
+it('reconciles paid, deferred and statement-covered installments without counting the purchase twice',()=>{
+  const data=apply({...emptyPlanning(),plans:[debt(true)],statements:[statement({plannedPaymentMinor:200000,covered:[{occurrenceId:'debt:1',amountMinor:100000}]})]},pay('card:2026-12',50000)).data
+  const events=buildOccurrences(data,ws,today)
+  const rows=forecastDetails(forecastPreview(events,data.entries,ws.finance,today,4),data,events,ws)
+  expect(rows[0].groups.get('QA card')?.map(s=>s.amount)).toEqual([150000])
+  expect(rows[0].components(events.get('card:2026-12')!).map(c=>c.amount)).toEqual([330000,100000])
+  expect(rows[1].groups.get('QA card')?.find(s=>s.deferred)?.amount).toBe(230000)
+  expect(rows[2].ending).toEqual(['ผ่อนสินค้า'])
+  for(const [i,r] of rows.entries()){
+    expect([...r.costs.values()].reduce((sum,n)=>sum+n,0)).toBe(r.out)
+    if(i)expect(expenseChanges(r,rows[i-1]).reduce((sum,c)=>sum+c.amount,0)).toBe(r.out-rows[i-1].out)
+  }
 })

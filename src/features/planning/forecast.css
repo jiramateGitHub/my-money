@@ -1,0 +1,48 @@
+.fc-month,.fc-comparison,.fc-body { container-type:inline-size; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.fc-month { border-top:1px solid var(--line); margin-top:6px; }
+.fc-month summary,.fc-body summary { display:flex; align-items:center; cursor:pointer; gap:8px; min-height:44px; list-style:none; }
+.fc-month summary::-webkit-details-marker,.fc-body summary::-webkit-details-marker { display:none; }
+.fc-month summary:before,.fc-body summary:before { content:'›'; width:20px; height:20px; text-align:center; line-height:20px; color:var(--primary); font-size:1.25rem; }
+.fc-month details[open]>summary:before,.fc-month[open]>summary:before,.fc-body details[open]>summary:before { transform:rotate(90deg); }
+.fc-month>summary { display:grid; grid-template-columns:auto 1.45fr repeat(3,1fr); padding:12px 4px; }
+.fc-month>summary:hover,.fc-month[open]>summary,.fc-body summary:hover { background:var(--surface-tint); }
+.fc-month>summary>span:not(:first-child) { font-size:.8rem; color:var(--muted); text-align:right; }
+.fc-month b { display:block; color:var(--text); font-size:.94rem; }
+.fc-month b.expense-text { color:var(--expense); }
+.fc-end { display:block; width:fit-content; font-size:.76rem; color:var(--positive); background:#e3f7f0; padding:3px 8px; border-radius:8px; margin-top:4px; }
+.fc-body { background:var(--surface-tint); padding:12px; border-radius:12px; text-align:left; font-size:.88rem; }
+.fc-columns { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0; align-items:start; }
+.fc-columns>div { min-width:0; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:4px 12px 8px; }
+.fc-columns>div>.fc-line:first-child,.fc-body>.fc-line { font-weight:650; color:var(--primary-dark); }
+.fc-line { display:flex; align-items:baseline; justify-content:space-between; padding:9px 0; gap:8px; }
+.fc-line strong,.fc-body summary strong { margin-left:auto; text-align:right; max-width:58%; flex-shrink:0; }
+.fc-body small { display:block; font-size:.8rem; color:var(--muted); }
+.fc-body details { border-top:1px solid var(--line); }
+.fc-body details>.fc-line,.fc-body details>details { margin-left:12px; font-size:.83rem; }
+.fc-actions { display:flex; flex-wrap:wrap; gap:4px 14px; }
+.fc-body a,.fc-comparison button { color:var(--primary); display:inline-flex; align-items:center; min-height:38px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.fc-comparison table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:.87rem; }
+.fc-comparison caption { color:var(--muted); padding:12px 0; }
+.fc-comparison th,.fc-comparison td { text-align:right; border-bottom:1px solid var(--line); padding:8px 4px; }
+.fc-comparison th { background:var(--soft); }
+.fc-comparison td:first-child,.fc-comparison th:first-child { text-align:left; }
+@container (max-width:680px) {
+  .fc-month>summary { grid-template-columns:1fr 1fr; gap:6px 12px; }
+  .fc-month>summary:before { grid-column:2; grid-row:1; justify-self:end; }
+  .fc-month>summary>span:first-child { grid-column:1/-1; grid-row:1; padding-right:22px; }
+  .fc-month>summary>span:nth-child(2) { text-align:left; }
+  .fc-month>summary>span:last-child { grid-column:1/-1; display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+  .fc-columns { grid-template-columns:1fr; }
+  .fc-body { padding:8px; }
+  .fc-columns>div { padding-inline:8px; }
+  .fc-comparison :is(table,caption,tbody) { display:block; }
+  .fc-comparison thead { display:none; }
+  .fc-comparison tr { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); }
+  .fc-comparison td { border:0; text-align:left; }
+  .fc-comparison td:first-child { grid-column:1/-1; }
+  .fc-comparison td:before { display:block; font-size:.78rem; color:var(--muted); }
+  .fc-comparison td:nth-child(2):before { content:'ปัจจุบัน'; }
+  .fc-comparison td:nth-child(3):before { content:'หลังทดลอง'; }
+  .fc-comparison td:nth-child(4):before { content:'ผลต่าง'; }
+  .fc-comparison td:nth-child(5):before { content:'ผลต่างสะสม'; }
+}
