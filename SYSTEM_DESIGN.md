@@ -605,6 +605,10 @@ Trip-aware import (post-release): CSV fields `tripId`, `ชื่อทริป
 
 ### 13.3 Export & recovery
 
+- JSON v1 เก็บเอกสารหลัก 6 รายการและข้อมูล transactions, plans, statements, adjustments, monthlyConfigs, paylaterBills, scenarios รวมรายการที่ลบแบบ soft delete เก็บเวลาของเอกสารตั้งค่าใน configAudit เมื่อมี รองรับไฟล์เดิมที่ไม่มีฟิลด์นี้ สร้าง month ของประวัติงบจาก effectiveMonth และสร้าง slipReferences จาก slipHash ของรายการรวมรายการที่ลบ ตรวจดัชนีเทียบกับรายการทุกครั้งที่อ่านชุดสำรอง
+- ตรวจขนาดไฟล์ UTF-8 ไม่เกิน 20 MiB แล้วอ่าน JSON กลับมาเทียบเอกสารก่อนดาวน์โหลด กู้คืนเฉพาะพื้นที่เริ่มต้นหรือข้อมูลที่มีอยู่ตรงกันทั้งหมด เขียนชุดละไม่เกิน 100 เอกสารหลักรวมแผนกับรายการต้นทางในชุดเดียวกัน และเขียนดัชนีสลิปพร้อมรายการ อ่านข้อมูลกลับเพื่อตรวจเทียบหลังเขียน จึงมีค่าอ่านเพิ่ม การกู้คืนหลายชุดไม่มี rollback ทั้งไฟล์ หากขัดข้องให้หยุดแก้ไขจากทุกอุปกรณ์และใช้ไฟล์เดิมกู้ต่อ
+- ชุดทดสอบจำลองแยกต้นทางและปลายทาง เทียบเอกสาร เงินสด ยอดคงเหลือ Dashboard รายงาน ปฏิทิน ทริป ภาระ และประมาณการ 12 เดือน รวมถึงการกู้ซ้ำและการหยุดกลางทาง
+
 CSV scoped complete data, UTF-8 BOM if useful for Thai Excel, quote fields and neutralize formula injection, include cash treatment/link/card info. JSON backup owner collection data + schemaVersion + exportedAt; local download, no auth secrets/cloud storage. Restore preview/schema/ref validation, backup current, explicit confirmation, merge-by-ID or restore into empty database, no automatic destructive replace. Batch/progress/retry. Hard purge deliberate only after backup. No automated backup service or separate migration documents
 
 ## 14. Testing & Quality Assurance

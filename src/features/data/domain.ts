@@ -12,7 +12,9 @@ import { bangkokToday } from '../../lib/dates'
 export const workspacePaths:Record<WorkspaceKey,string>={profile:'',categories:'masters/categories',methods:'masters/paymentMethods',trips:'masters/trips',preferences:'configs/preferences',finance:'configs/finance'}
 export const groups=['transactions','plans','statements','adjustments','monthlyConfigs','paylaterBills','scenarios'] as const
 export type Group=typeof groups[number]
-export type Backup={format:'my-money-backup';schemaVersion:1;exportedAt:string;workspace:Workspace;planning:PlanningData;transactions:Entry[];scenarios?:Scenario[]}
+export const configAuditSchema=z.object({createdAt:z.instanceof(Timestamp).optional(),updatedAt:z.instanceof(Timestamp).optional()})
+export type ConfigAudit=Record<string,z.infer<typeof configAuditSchema>>
+export type Backup={format:'my-money-backup';schemaVersion:1;exportedAt:string;workspace:Workspace;planning:PlanningData;transactions:Entry[];scenarios?:Scenario[];configAudit?:ConfigAudit}
 const stamp=z.object({seconds:z.number().int(),nanoseconds:z.number().int().min(0).max(999999999)})
 function revive(value:unknown){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('รูปแบบ document ไม่ถูกต้อง')
@@ -20,7 +22,23 @@ function revive(value:unknown){
  for(const key of ['createdAt','updatedAt','deletedAt'])if(raw[key]!=null){const t=stamp.parse(raw[key]);raw[key]=new Timestamp(t.seconds,t.nanoseconds)}
  return raw
 }
-export function serializeBackup(b:Backup){const {entries,...planning}=b.planning;void entries;return JSON.stringify({...b,planning:{...planning,financeHistory:planning.financeHistory??[],paylaterBills:paylaterBillsOf(b.planning)},scenarios:b.scenarios??[]},null,2)}
+export function serializeBackup(b:Backup){
+ const {entries,...planning}=b.planning
+ void entries
+ return JSON.stringify({...b,planning:{...planning,financeHistory:planning.financeHistory??[],paylaterBills:paylaterBillsOf(b.planning)},scenarios:b.scenarios??[]})
+}
+export const maxDataBytes=20*1024*1024
+export function backupFile(b:Backup){
+ const text=serializeBackup(b)
+ const file=new Blob([text],{type:'application/json'})
+ if(file.size>maxDataBytes)throw Error('ไฟล์สำรองเกิน 20 MB ที่ระบบกู้คืนรองรับ ยังไม่ได้สร้างไฟล์')
+ // Check the actual wire format, including Timestamp conversion, before offering the download.
+ const decoded=parseBackup(text)
+ const rows=backupRows(decoded),original=backupRows(b)
+ if(rows.length!==original.length||rows.some((r,i)=>canonical(r)!==canonical(original[i]))||canonical(decoded.configAudit)!==canonical(b.configAudit))
+  throw Error('ตรวจสอบไฟล์สำรองไม่ผ่าน ข้อมูลไม่ตรงกับต้นฉบับ')
+ return file
+}
 export function canonical(value:unknown):string{
  if(value instanceof Timestamp)return JSON.stringify([value.seconds,value.nanoseconds])
  if(Array.isArray(value))return '['+value.map(canonical).join(',')+']'
@@ -28,16 +46,27 @@ export function canonical(value:unknown):string{
  return JSON.stringify(value)??'null'
 }
 export function parseBackup(text:string):Backup{
- const raw=z.object({format:z.literal('my-money-backup'),schemaVersion:z.literal(1),exportedAt:z.iso.datetime(),workspace:z.object({profile:schemas.profile,categories:schemas.categories,methods:schemas.methods,trips:schemas.trips,preferences:schemas.preferences,finance:schemas.finance}),planning:z.object({plans:z.array(z.unknown()),statements:z.array(z.unknown()),adjustments:z.array(z.unknown()),financeHistory:z.array(financeSchema),paylaterBills:z.array(z.unknown()).optional()}),transactions:z.array(z.unknown()),scenarios:z.array(z.unknown()).optional()}).parse(JSON.parse(text))
+ const raw=z.object({
+  format:z.literal('my-money-backup'),schemaVersion:z.literal(1),exportedAt:z.iso.datetime(),
+  workspace:z.object(schemas),configAudit:z.record(z.string(),z.unknown()).optional(),
+  planning:z.object({plans:z.array(z.unknown()),statements:z.array(z.unknown()),adjustments:z.array(z.unknown()),financeHistory:z.array(financeSchema),paylaterBills:z.array(z.unknown()).optional()}),
+  transactions:z.array(z.unknown()),scenarios:z.array(z.unknown()).optional(),
+ }).parse(JSON.parse(text))
  const workspace=parseWorkspace(raw.workspace)
  const transactions=raw.transactions.map(v=>transactionSchema.parse(revive(v)))
  const planning:PlanningData={plans:raw.planning.plans.map(v=>planSchema.parse(revive(v))),statements:raw.planning.statements.map(v=>statementSchema.parse(revive(v))),adjustments:raw.planning.adjustments.map(v=>adjustmentSchema.parse(revive(v))),financeHistory:raw.planning.financeHistory,entries:transactions.filter(e=>e.planningRelevant&&!e.deletedAt),paylaterBills:(raw.planning.paylaterBills??[]).map(v=>paylaterBillSchema.parse(revive(v)))}
  const b:Backup={format:raw.format,schemaVersion:1,exportedAt:raw.exportedAt,workspace,planning,transactions,scenarios:(raw.scenarios??[]).map(v=>scenarioSchema.parse(revive(v)))}
+ if(raw.configAudit)b.configAudit=Object.fromEntries(Object.entries(raw.configAudit).map(([path,value])=>[path,configAuditSchema.parse(revive(value))]))
  validateBackup(b)
  return b
 }
 export function validateBackup(b:Backup,today=bangkokToday()){
  const ws=parseWorkspace(b.workspace),p=b.planning
+ const configs=new Set([...Object.values(workspacePaths),...(p.financeHistory??[]).map(f=>'monthlyConfigs/'+f.effectiveMonth)])
+ for(const [path,audit] of Object.entries(b.configAudit??{})){
+  if(!configs.has(path))throw Error('ประวัติการตั้งค่าอ้างถึงเอกสารที่ไม่มี')
+  configAuditSchema.parse(audit)
+ }
  const unique=(ids:string[])=>{if(new Set(ids).size!==ids.length)throw Error('รหัสซ้ำในไฟล์สำรอง')}
  unique(b.transactions.map(e=>e.id));unique(p.plans.map(e=>e.id));unique(p.statements.map(e=>e.id));unique(p.adjustments.map(e=>e.occurrenceId));unique((p.financeHistory??[]).map(e=>e.effectiveMonth));unique(paylaterBillsOf(p).map(e=>e.id));unique((b.scenarios??[]).map(e=>e.id))
  const cat=(id:string,type:string,child:string|null)=>ws.categories.items.some(c=>c.id===id&&c.type===type&&(!child||c.children.some(s=>s.id===child)))
@@ -58,15 +87,22 @@ export function validateBackup(b:Backup,today=bangkokToday()){
  for(const r of backupRows(b)){if(r.path.split('/').some(part=>part==='.'||part==='..'||/^__.*__$/.test(part)))throw Error('รหัส document ไม่ถูกต้อง')}
  for(const h of p.financeHistory??[]){financeSchema.parse(h);if(!cat(h.salaryCategoryId,'income',null)||!cat(h.extraCategoryId,'income',null)||h.additions.some(a=>!cat(a.categoryId,'income',null))||Object.keys(h.categoryBudgets).some(id=>!cat(id,'expense',null)))throw Error('ประวัติงบอ้างถึงหมวดที่ไม่มี')}
  const events=buildOccurrences({...p,entries:b.transactions.filter(e=>e.planningRelevant&&!e.deletedAt)},ws,today)
- for(const e of b.transactions.filter(e=>!e.deletedAt)){
+ const plansById=new Map(p.plans.map(plan=>[plan.id,plan]))
+ const activeById=new Map(b.transactions.filter(e=>!e.deletedAt).map(e=>[e.id,e]))
+ for(const e of activeById.values()){
   if(e.occurrenceId){const v=events.get(e.occurrenceId);if(!v||v.type!==e.type||v.ownerId!==e.planId||(v.statement?.id??null)!==e.statementId)throw Error('รายการชำระอ้างถึงแผนหรือใบแจ้งยอดไม่ถูกต้อง')}
   else if(e.planId||e.statementId)throw Error('รายการชำระไม่มีรหัสกำหนดจ่าย')
-  if(e.originPlanId&&!p.plans.some(plan=>plan.id===e.originPlanId))throw Error('รายการต้นทางอ้างถึงแผนที่ไม่มี')
+  if(e.originPlanId){
+   const plan=plansById.get(e.originPlanId)
+   if(plan?.kind!=='installment')throw Error('รายการต้นทางอ้างถึงแผนผ่อนที่ไม่มี')
+   if(e.treatment!=='ordinary'&&plan.terms.originTransactionId&&plan.terms.originTransactionId!==e.id)
+    throw Error('รายการต้นทางไม่ตรงกับแผนผ่อน')
+  }
  }
  for(const plan of p.plans){
   if(plan.kind==='installment'&&plan.terms.originTransactionId){
-   const origin=b.transactions.find(e=>e.id===plan.terms.originTransactionId&&!e.deletedAt)
-   if(!origin||origin.originPlanId!==plan.id)throw Error('แผนผ่อนอ้างถึงรายการต้นทางที่ไม่ตรงกัน')
+   const origin=activeById.get(plan.terms.originTransactionId)
+   if(!origin||origin.originPlanId!==plan.id||!['installmentPurchase','loanProceeds'].includes(origin.treatment))throw Error('แผนผ่อนอ้างถึงรายการต้นทางที่ไม่ตรงกัน')
   }
  }
  for(const s of p.statements){
@@ -76,8 +112,20 @@ export function validateBackup(b:Backup,today=bangkokToday()){
 }
 export type DocumentRow={path:string;value:Record<string,unknown>}
 export function backupRows(b:Backup):DocumentRow[]{
- const omit=(value:object,key:string)=>Object.fromEntries(Object.entries(value).filter(([k])=>k!==key))
- return [...(Object.keys(workspacePaths) as WorkspaceKey[]).map(k=>({path:workspacePaths[k],value:{...b.workspace[k]}})),...(b.planning.financeHistory??[]).map(v=>({path:'monthlyConfigs/'+v.effectiveMonth,value:{...v}})),...b.planning.plans.map(v=>({path:'plans/'+v.id,value:omit(v,'id')})),...[...b.planning.statements].sort((a,b)=>a.billingMonth.localeCompare(b.billingMonth)||a.id.localeCompare(b.id)).map(v=>({path:'statements/'+v.id,value:omit(v,'id')})),...paylaterBillsOf(b.planning).map(v=>({path:'paylaterBills/'+v.id,value:omit(v,'id')})),...(b.scenarios??[]).map(v=>({path:'scenarios/'+v.id,value:omit(v,'id')})),...b.planning.adjustments.map(v=>({path:'adjustments/'+v.occurrenceId,value:{...v}})),...b.transactions.map(v=>({path:'transactions/'+v.id,value:omit(v,'id')}))]
+ const collection=(name:Group,docs:{id:string}[])=>docs.map(({id,...value})=>({path:name+'/'+id,value}))
+ const {planning}=b
+ // Restore earlier statements first so rollover references are valid at every batch boundary.
+ const statements=[...planning.statements].sort((a,b)=>a.billingMonth.localeCompare(b.billingMonth)||a.id.localeCompare(b.id))
+ return [
+  ...(Object.keys(workspacePaths) as WorkspaceKey[]).map(k=>({path:workspacePaths[k],value:{...b.workspace[k]}})),
+  ...(planning.financeHistory??[]).map(v=>({path:'monthlyConfigs/'+v.effectiveMonth,value:{...v}})),
+  ...collection('plans',planning.plans),
+  ...collection('statements',statements),
+  ...collection('paylaterBills',paylaterBillsOf(planning)),
+  ...collection('scenarios',b.scenarios??[]),
+  ...planning.adjustments.map(v=>({path:'adjustments/'+v.occurrenceId,value:{...v}})),
+  ...collection('transactions',b.transactions),
+ ]
 }
 export function parseCsv(text:string):string[][]{
  const rows:string[][]=[];let row:string[]=[],cell='',quoted=false,closed=false

@@ -1,4 +1,3 @@
-import { claimSlip } from '../slips/repository'
 import { collection,doc,documentId,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,startAfter } from 'firebase/firestore'
 import type { QueryDocumentSnapshot } from 'firebase/firestore'
 import { ownerDb } from '../../lib/firestore'
@@ -7,8 +6,8 @@ import { parseWorkspace,seedWorkspace,financeSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
 import { transactionSchema } from '../transactions/domain'
 import { planSchema,statementSchema,adjustmentSchema,paylaterBillSchema,scenarioSchema } from '../planning/domain'
-import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport,withImportedTrips } from './domain'
-import type { Backup,DocumentRow,ImportRow } from './domain'
+import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport,withImportedTrips,configAuditSchema } from './domain'
+import type { Backup,ConfigAudit,DocumentRow,ImportRow } from './domain'
 const root=(uid:string,path:string)=>'users/'+uid+(path?'/'+path:'')
 async function all(uid:string,path:string){
  const db=ownerDb(uid),ref=collection(db,root(uid,path)),rows:QueryDocumentSnapshot[]=[]
@@ -20,10 +19,40 @@ export async function readBackup(uid:string):Promise<Backup>{
  const docs=await Promise.all(keys.map(k=>getDocFromServer(doc(db,root(uid,workspacePaths[k])))))
  measure('backup workspace',keys.length,keys.length)
  const workspace=parseWorkspace(Object.fromEntries(keys.map((k,i)=>[k,docs[i].data()])) as Record<WorkspaceKey,unknown>)
- const [transactions,plans,statements,adjustments,history,paylaterBills,scenarios]=await Promise.all(groups.map(g=>all(uid,g)))
+ const records=Object.fromEntries(await Promise.all(groups.map(async g=>[g,await all(uid,g)] as const)))
+ const {transactions,plans,statements,adjustments,monthlyConfigs:history,paylaterBills,scenarios}=records
  const entries=transactions.map(s=>transactionSchema.parse({...s.data(),id:s.id}))
- const b:Backup={format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,transactions:entries,planning:{plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),financeHistory:history.map(s=>financeSchema.parse(s.data())),entries:entries.filter(e=>e.planningRelevant&&!e.deletedAt),paylaterBills:paylaterBills.map(s=>paylaterBillSchema.parse({...s.data(),id:s.id}))},scenarios:scenarios.map(s=>scenarioSchema.parse({...s.data(),id:s.id}))}
- validateBackup(b);return b
+ const configAudit:ConfigAudit={}
+ function audit(path:string,raw:Record<string,unknown>){
+  const timestamps=configAuditSchema.parse(raw)
+  if(timestamps.createdAt||timestamps.updatedAt)configAudit[path]=timestamps
+ }
+ keys.forEach((k,i)=>audit(workspacePaths[k],docs[i].data()!))
+ for(const snapshot of history){
+  const raw=snapshot.data()
+  if(snapshot.id!==raw.effectiveMonth||raw.month!==undefined&&raw.month!==snapshot.id)throw Error('เดือนของประวัติงบไม่ตรงกับรหัสเอกสาร')
+  audit('monthlyConfigs/'+snapshot.id,raw)
+ }
+ const b:Backup={
+  format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,transactions:entries,
+  planning:{
+   plans:plans.map(s=>planSchema.parse({...s.data(),id:s.id})),
+   statements:statements.map(s=>statementSchema.parse({...s.data(),id:s.id})),
+   adjustments:adjustments.map(s=>adjustmentSchema.parse({...s.data(),occurrenceId:s.id})),
+   financeHistory:history.map(s=>financeSchema.parse(s.data())),
+   entries:entries.filter(e=>e.planningRelevant&&!e.deletedAt),
+   paylaterBills:paylaterBills.map(s=>paylaterBillSchema.parse({...s.data(),id:s.id})),
+  },
+  scenarios:scenarios.map(s=>scenarioSchema.parse({...s.data(),id:s.id})),
+ }
+ if(Object.keys(configAudit).length)b.configAudit=configAudit
+ validateBackup(b)
+ // The index is derived, but an orphan or misdirected reservation cannot be recovered from JSON.
+ const guards=await all(uid,'slipReferences')
+ const expected=new Map(entries.flatMap(e=>e.slipHash?[[e.slipHash,e.id] as const]:[]))
+ if(guards.length!==expected.size||guards.some(s=>!expected.has(s.id)||expected.get(s.id)!==s.data().transactionId))
+  throw Error('ข้อมูลป้องกันสลิปซ้ำไม่ตรงกับรายการ กรุณาตรวจสอบก่อนดำเนินการ')
+ return b
 }
 const equal=(a:unknown,b:unknown)=>canonical(a)===canonical(b)
 export function restorePreview(source:Backup,current:Backup){
@@ -40,7 +69,8 @@ export function restorePreview(source:Backup,current:Backup){
  const incomingPaths=new Set(incoming.map(r=>r.path))
  const existing=currentDocs.filter(r=>!incomingPaths.has(r.path))
  if(existing.length)throw Error('มีข้อมูลอื่นในพื้นที่ปลายทางที่ไม่ได้อยู่ในไฟล์สำรอง กรุณาใช้พื้นที่ใหม่หรือไฟล์สำรองชุดเดียวกัน')
- return incoming.filter(r=>!equal(currentRows.get(r.path),r.value))
+ return incoming.filter(r=>!equal(currentRows.get(r.path),r.value)||
+  (pristine&&workspaceSet.has(r.path)&&source.configAudit?.[r.path]&&!equal(source.configAudit[r.path],current.configAudit?.[r.path])))
 }
 function comparable(path:string,value:Record<string,unknown>){
  if(Object.values(workspacePaths).includes(path)||path.startsWith('monthlyConfigs/')){
@@ -48,14 +78,32 @@ function comparable(path:string,value:Record<string,unknown>){
  }
  return value
 }
+function restoreBatches(rows:DocumentRow[],source:Backup){
+ const masters=rows.filter(r=>Object.values(workspacePaths).includes(r.path))
+ const rest=rows.filter(r=>!Object.values(workspacePaths).includes(r.path))
+ const batches:DocumentRow[][]=masters.length?[masters]:[]
+ // Both ends are required by validateBackup. Never leave a plan without its origin on retry.
+ const remaining=new Map(rest.map(r=>[r.path,r]))
+ const origins=new Map<string,string>()
+ for(const p of source.planning.plans){
+  if(p.kind==='installment'&&p.terms.originTransactionId)origins.set('plans/'+p.id,'transactions/'+p.terms.originTransactionId)
+ }
+ let batch:DocumentRow[]=[]
+ for(const row of remaining.values()){
+  const originPath=origins.get(row.path)
+  const origin=originPath?remaining.get(originPath):undefined
+  if(batch.length+(origin?2:1)>100){batches.push(batch);batch=[]}
+  batch.push(row)
+  if(origin){batch.push(origin);remaining.delete(origin.path)}
+ }
+ if(batch.length)batches.push(batch)
+ return batches
+}
 export async function restoreBackup(uid:string,source:Backup,progress:(done:number,total:number)=>void){
  const current=await readBackup(uid),rows=restorePreview(source,current)
  const old=new Map(backupRows(current).map(r=>[r.path,r.value]))
  const db=ownerDb(uid)
- const masters=rows.filter(r=>Object.values(workspacePaths).includes(r.path))
- const rest=rows.filter(r=>!Object.values(workspacePaths).includes(r.path))
- const batches:DocumentRow[][]=masters.length?[masters]:[]
- for(let i=0;i<rest.length;i+=100)batches.push(rest.slice(i,i+100))
+ const batches=restoreBatches(rows,source)
  let done=0
  for(const batch of batches){
   await runTransaction(db,async tx=>{
@@ -66,11 +114,22 @@ export async function restoreBackup(uid:string,source:Backup,progress:(done:numb
     if(snap.exists()!==!!prior||snap.exists()&&!equal(comparable(r.path,snap.data()!),prior))throw Error('ข้อมูลเปลี่ยนระหว่างกู้คืน กรุณาตรวจและลองใหม่')
    }
    const slips=batch.filter(r=>r.path.startsWith('transactions/')&&typeof r.value.slipHash==='string')
-   // Read every reservation before staging any writes, including during restore.
-   await Promise.all(slips.map(r=>claimSlip(tx,db,uid,String(r.value.slipHash),r.path.split('/')[1])))
-   batch.forEach((r,i)=>tx.set(refs[i],r.value))
+   const guards=slips.map(r=>doc(db,root(uid,'slipReferences/'+r.value.slipHash)))
+   const reservations=await Promise.all(guards.map(ref=>tx.get(ref)))
+   measure('restore references',guards.length,guards.length)
+   if(reservations.some(s=>s.exists()))throw Error('เลขที่รายการนี้เคยบันทึกแล้ว รวมถึงรายการที่ลบไปแล้ว')
+   guards.forEach((ref,i)=>tx.set(ref,{transactionId:slips[i].path.split('/')[1]}))
+   batch.forEach((r,i)=>{
+    const audit=source.configAudit?.[r.path]??current.configAudit?.[r.path]
+    const month=r.path.startsWith('monthlyConfigs/')?{month:r.value.effectiveMonth}:{}
+    tx.set(refs[i],{...r.value,...month,...audit})
+   })
   })
   done+=batch.length;measure('restore',0,0,batch.length);progress(done,rows.length)
+ }
+ if(done){
+  const verified=await readBackup(uid)
+  if(restorePreview(source,verified).length)throw Error('กู้คืนยังไม่ครบ กรุณาตรวจสอบและลองไฟล์เดิมอีกครั้ง')
  }
  return done
 }

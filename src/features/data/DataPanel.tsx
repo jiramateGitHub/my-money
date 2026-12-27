@@ -6,14 +6,14 @@ import { queryClient } from '../../lib/queryClient'
 import { dataError } from '../../lib/errors'
 import { money } from '../../lib/money'
 import type { Workspace } from '../settings/schema'
-import { serializeBackup,parseBackup,tripRows,previewImport,suggestedMapping,withImportedTrips } from './domain'
+import { backupFile,maxDataBytes,parseBackup,tripRows,previewImport,suggestedMapping,withImportedTrips } from './domain'
 import type { Backup,ImportRow,SourceRow } from './domain'
 import { readBackup,restorePreview,restoreBackup,importRows } from './repository'
 function download(b:Backup){
- const url=URL.createObjectURL(new Blob([serializeBackup(b)],{type:'application/json'})),a=document.createElement('a')
+ const url=URL.createObjectURL(backupFile(b)),a=document.createElement('a')
  a.href=url;a.download='my-money-'+b.exportedAt.slice(0,10)+'.backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
-async function fileText(file:File){if(file.size>20*1024*1024)throw Error('ไฟล์ต้องไม่เกิน 20 MB');return file.text()}
+async function fileText(file:File){if(file.size>maxDataBytes)throw Error('ไฟล์ต้องไม่เกิน 20 MB');return file.text()}
 function DataDialog({uid,workspace,mode,onClose,onDone}:{uid:string;workspace:Workspace;mode:'import'|'restore';onClose:()=>void;onDone:(s:string)=>void}){
  const [rows,setRows]=useState<SourceRow[]>([]),[mapping,setMapping]=useState<Record<string,string>>({})
  const [preview,setPreview]=useState<ImportRow[]|null>(null),[excluded,setExcluded]=useState<number[]>([])
@@ -52,7 +52,7 @@ function DataDialog({uid,workspace,mode,onClose,onDone}:{uid:string;workspace:Wo
  <div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตัวอย่างนำเข้า"><table><thead><tr><th>แถว</th><th>รายการ / ทริป</th><th>ยอด</th><th>ผลตรวจ</th></tr></thead><tbody>{(showAll?preview:preview.slice(0,20)).map(r=><tr key={r.source.row}><td>{r.source.row}</td><td>{r.source.title}<p className="small muted">{r.fields?.date??r.source.date}{r.source.tripName?' · '+r.source.tripName:''}</p></td><td>{r.fields?money(r.fields.amountMinor):r.source.amount}</td><td>{r.fields?<label className="checkline"><input type="checkbox" aria-label={'นำเข้าแถว '+r.source.row} checked={!excluded.includes(r.source.row)} onChange={e=>{setConfirmed(false);setExcluded(old=>e.target.checked?old.filter(n=>n!==r.source.row):[...old,r.source.row])}}/>นำเข้า</label>:r.issue}{r.warning&&<p className="small muted">{r.warning}</p>}</td></tr>)}</tbody></table></div>
  {preview.length>20&&<button type="button" className="button compact" onClick={()=>setShowAll(v=>!v)}>{showAll?'ย่อรายการ':'ดูครบทุกแถว'}</button>}</>}
  {source&&<dl className="summary-list"><div><dt>รายการในไฟล์ (รวมลบ)</dt><dd>{source.transactions.length}</dd></div><div><dt>แผน / ใบแจ้งยอด</dt><dd>{source.planning.plans.length} / {source.planning.statements.length}</dd></div><div><dt>เอกสารที่จะเพิ่ม / ตั้งค่าเริ่มต้น</dt><dd>{count}</dd></div></dl>}
- {backup&&(preview||source)&&<><button type="button" className="button" onClick={()=>{download(backup);setSaved(true)}}><Download size={16}/>ดาวน์โหลดข้อมูลสำรองปัจจุบัน</button><label className="checkline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{mode==='import'?'ปิดแท็บอื่นแล้ว ตรวจว่าไฟล์สำรองดาวน์โหลดสำเร็จ รายการที่เลือกเป็นเงินจ่ายจริง/รอจ่ายทั่วไป ไม่ซ้ำกับแผน และแถวที่มีคำเตือนเป็นคนละรายการ':'ตรวจไฟล์และดาวน์โหลดสำรองเรียบร้อย ปิดแท็บอื่นแล้ว'}</label></>}
+ {backup&&(preview||source)&&<><button type="button" className="button" onClick={()=>{try{download(backup);setSaved(true);setIssue('')}catch(e){setSaved(false);setIssue(dataError(e))}}}><Download size={16}/>ดาวน์โหลดข้อมูลสำรองปัจจุบัน</button><label className="checkline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{mode==='import'?'ปิดแท็บอื่นแล้ว ตรวจว่าไฟล์สำรองดาวน์โหลดสำเร็จ รายการที่เลือกเป็นเงินจ่ายจริง/รอจ่ายทั่วไป ไม่ซ้ำกับแผน และแถวที่มีคำเตือนเป็นคนละรายการ':'ตรวจไฟล์และดาวน์โหลดสำรองเรียบร้อย ปิดแท็บอื่นแล้ว'}</label></>}
  {progress&&<p role="status">ดำเนินการ {progress} · หากขัดข้องใช้ไฟล์เดิมต่อก่อนใช้งาน</p>}
  </div></Editor>
 }
