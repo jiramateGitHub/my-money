@@ -2,6 +2,9 @@ import { csvText,type Entry } from '../transactions/domain'
 import type { Workspace } from '../settings/schema'
 
 export const maxDataBytes=20*1024*1024
+export const localTime=(iso:string)=>new Date(iso).toLocaleString('th-TH-u-ca-gregory',{
+  timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',
+})
 
 export function downloadFile(file:Blob,name:string){
   const url=URL.createObjectURL(file)

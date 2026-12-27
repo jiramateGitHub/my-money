@@ -1,81 +1,224 @@
-import { useState } from 'react'
-import { Database,Download,Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, Database, Download, FileSpreadsheet, FileUp, ShieldCheck, Upload } from 'lucide-react'
 import { Editor } from '../../components/Editor'
+import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
 import { queryClient } from '../../lib/queryClient'
 import { dataError } from '../../lib/errors'
-import { sumMinor } from '../transactions/domain'
-import { money } from '../../lib/money'
+import { currentMonth } from '../../lib/dates'
+import { sortEntries, sumMinor } from '../transactions/domain'
+import { loadMonth } from '../transactions/repository'
 import type { Workspace } from '../settings/schema'
 import { backupFile,parseBackup,tripRows,previewImport,suggestedMapping,withImportedTrips } from './domain'
-import { downloadFile,maxDataBytes } from './files'
-import type { Backup,ImportRow,SourceRow } from './domain'
+import { downloadFile,downloadTransactionsCsv,maxDataBytes,localTime } from './files'
+import type { Backup,DocumentRow,ImportRow,SourceRow } from './domain'
 import { readBackup,restorePreview,restoreBackup,importRows } from './repository'
-function download(b:Backup){
- downloadFile(backupFile(b),'my-money-'+b.exportedAt.slice(0,10)+'.backup.json')
-}
-async function fileText(file:File){if(file.size>maxDataBytes)throw Error('ไฟล์ต้องไม่เกิน 20 MB');return file.text()}
-function DataDialog({uid,workspace,mode,onClose,onDone}:{uid:string;workspace:Workspace;mode:'import'|'restore';onClose:()=>void;onDone:(s:string)=>void}){
- const [rows,setRows]=useState<SourceRow[]>([]),[mapping,setMapping]=useState<Record<string,string>>({})
- const [preview,setPreview]=useState<ImportRow[]|null>(null),[excluded,setExcluded]=useState<number[]>([])
- const [source,setSource]=useState<Backup|null>(null),[backup,setBackup]=useState<Backup|null>(null),[count,setCount]=useState(0)
- const [saved,setSaved]=useState(false),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[issue,setIssue]=useState(''),[progress,setProgress]=useState(''),[showAll,setShowAll]=useState(false)
+import { ImportReview,ImportSummary,RestoreSummary } from './DataPreview'
+import './data.css'
+
+const repository={readBackup,restoreBackup,importRows,loadMonth}
+type Mode='import'|'restore'
+type Props={uid:string;workspace:Workspace;operations?:typeof repository}
+type DialogProps=Required<Props>&{mode:Mode;onClose:()=>void;onDone:(s:string)=>void;download:(b:Backup)=>void}
+const stages=['เลือกไฟล์','ตรวจรายการ','ยืนยัน']
+
+function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:DialogProps){
+ const csv=mode==='import'
+ const input=useRef<HTMLInputElement>(null)
+ const heading=useRef<HTMLOListElement>(null)
+ const [step,setStep]=useState(0)
+ const [fileName,setFileName]=useState('')
+ const [rows,setRows]=useState<SourceRow[]>([])
+ const [mapping,setMapping]=useState<Record<string,string>>({})
+ const [preview,setPreview]=useState<ImportRow[]>([])
+ const [excluded,setExcluded]=useState(new Set<number>())
+ const [source,setSource]=useState<Backup|null>(null)
+ const [backup,setBackup]=useState<Backup|null>(null)
+ const [changes,setChanges]=useState<DocumentRow[]>([])
+ const [saved,setSaved]=useState(false)
+ const [confirmed,setConfirmed]=useState(false)
+ const [busy,setBusy]=useState(false)
+ const [issue,setIssue]=useState('')
+ const [progress,setProgress]=useState<{done:number;total:number}|null>(null)
  const categories=workspace.categories.items.filter(c=>c.type==='expense'&&!c.archived&&c.purpose!=='credit')
- const names=[...new Set(rows.map(r=>r.category))]
- const selected=preview?.filter(r=>r.fields&&!excluded.includes(r.source.row))??[]
  const standard=!!rows[0]?.standard
- const settled=selected.flatMap(r=>r.fields?.status==='settled'?[r.fields]:[])
- const income=sumMinor(settled.filter(e=>e.type==='income').map(e=>e.amountMinor))
- const expense=sumMinor(settled.filter(e=>e.type==='expense').map(e=>e.amountMinor))
- const pending=selected.filter(r=>r.fields?.status==='pending')
- function reset(){setPreview(null);setSaved(false);setConfirmed(false);setBackup(null);setExcluded([]);setShowAll(false);setSource(null)}
+ const names=standard?[]:[...new Set(rows.map(r=>r.category))]
+ const selected=preview.filter(r=>r.fields&&!excluded.has(r.source.row))
+ const canCheck=csv?standard||Object.values(mapping).some(Boolean):!!source
+ const count=csv?selected.length:changes.length
+ const action=csv?'นำเข้า':'กู้คืน'
+
+ useEffect(()=>{
+  heading.current?.closest('.editor-body')?.scrollTo(0,0)
+  if(step)heading.current?.focus({preventScroll:true})
+ },[step])
+
+ function go(next:number){
+  setIssue('')
+  setSaved(false)
+  setConfirmed(false)
+  setProgress(null)
+  setStep(next)
+ }
  async function choose(file:File){
-  setBusy(true);setIssue('');reset();setRows([]);setMapping({})
+  setBusy(true)
+  go(0)
+  setFileName(file.name)
+  setRows([])
+  setSource(null)
+  setMapping({})
+  setBackup(null)
+  setPreview([])
+  setChanges([])
   try{
-   const text=await fileText(file)
-   if(mode==='restore'){const next=parseBackup(text),old=await readBackup(uid);setCount(restorePreview(next,old).length);setBackup(old);setSource(next)}
-   else{const data=tripRows(text);withImportedTrips(workspace,data);if(!data.length)throw Error('ไม่พบรายการในไฟล์');if(!data[0].standard&&data.length>5000)throw Error('CSV ทริปรองรับไม่เกิน 5,000 แถว');setRows(data);setMapping(data[0].standard?{}:suggestedMapping(data,workspace))}
-  }catch(e){setIssue(dataError(e))}finally{setBusy(false)}
+   if(file.size>maxDataBytes)throw Error('ไฟล์ต้องไม่เกิน 20 MB')
+   if(file.name.toLowerCase().endsWith(csv?'.json':'.csv'))throw Error(csv?'ไฟล์ JSON ใช้กับปุ่มกู้คืน JSON':'ไฟล์ CSV ใช้กับปุ่มนำเข้า CSV')
+   const text=await file.text()
+   if(csv){
+    const data=tripRows(text)
+    if(!data.length)throw Error('ไม่พบรายการในไฟล์')
+    if(!data[0].standard&&data.length>5000)throw Error('CSV ทริปรองรับไม่เกิน 5,000 แถว')
+    withImportedTrips(workspace,data)
+    setRows(data)
+    setMapping(data[0].standard?{}:suggestedMapping(data,workspace))
+   }else setSource(parseBackup(text))
+  }catch(e){setIssue(e instanceof SyntaxError?'เปิดไฟล์ไม่ได้ กรุณาเลือกไฟล์สำรอง JSON ที่สมบูรณ์':dataError(e))}
+  finally{setBusy(false)}
  }
  async function prepare(){
-  setBusy(true);setIssue('');reset()
+  if(!canCheck||busy)return
+  setBusy(true)
+  setIssue('')
   try{
-   const old=await readBackup(uid)
-   const result=await previewImport(rows,mapping,old.workspace,old.transactions)
-   // Bound all possible selections before rendering totals from an untrusted file.
-   sumMinor(result.map(r=>r.fields?.amountMinor??0))
-   setBackup(old)
-   setPreview(result)
-  }catch(e){setIssue(dataError(e))}finally{setBusy(false)}
+   const current=await operations.readBackup(uid)
+   if(csv){
+    const result=await previewImport(rows,mapping,current.workspace,current.transactions)
+    sumMinor(result.map(r=>r.fields?.amountMinor??0))
+    setPreview(result)
+    setExcluded(new Set())
+   }else if(source)setChanges(restorePreview(source,current))
+   setBackup(current)
+   go(1)
+  }catch(e){setIssue(dataError(e))}
+  finally{setBusy(false)}
  }
- return <Editor title={mode==='import'?'นำเข้ารายการจาก CSV':'กู้คืนข้อมูลสำรอง'} description={mode==='import'?'เลือกไฟล์ CSV แบบ UTF-8 ที่มีหัวตารางรายการรับจ่าย':'ไม่เขียนทับข้อมูลที่ต่างกัน ไม่ลบข้อมูลเดิม'} onClose={()=>{if(!busy)onClose()}} saveLabel={mode==='import'?'ยืนยันนำเข้า':'ยืนยันกู้คืน'} onSave={async()=>{
-  if(busy||!backup||!saved||!confirmed||mode==='import'&&!selected.length||mode==='restore'&&!source)throw Error('ตรวจตัวอย่าง ดาวน์โหลดสำรอง และยืนยันก่อน')
-  try{const update=(d:number,t:number)=>setProgress(d+'/'+t)
-   const n=mode==='import'?await importRows(uid,selected,backup.workspace,update):await restoreBackup(uid,source!,update)
-   onDone((mode==='import'?'นำเข้า':'กู้คืน')+'สำเร็จ '+n+(mode==='import'?' รายการ':' เอกสาร'))
+ async function save(){
+  if(step!==2||busy||!backup||!saved||!confirmed||!count||(!csv&&!source))throw Error('กรุณาตรวจข้อมูล สำรอง และยืนยันก่อน')
+  const update=(done:number,total:number)=>setProgress({done,total})
+  try{
+   const n=csv?await operations.importRows(uid,selected,backup.workspace,update):await operations.restoreBackup(uid,source!,update)
+   onDone(action+'สำเร็จ '+n+(csv?' รายการ':' เอกสาร'))
+  }catch(e){
+   setConfirmed(false)
+   throw e
   }finally{await queryClient.invalidateQueries({queryKey:['uid',uid],refetchType:'active'})}
- }}>
- <div className="form-stack">
- <p className="small muted">{mode==='import'?'รองรับ CSV จากรายการรับจ่ายและรายงานของ My Money หรือ CSV ทริปแบบเดิม · ใช้ JSON สำหรับบัตร หนี้ และแผนผ่อน':'พื้นที่ใหม่หรือไฟล์ชุดเดิมเท่านั้น ปิดแท็บอื่น หากขัดข้องให้กู้คืนไฟล์เดิมต่อก่อนใช้งาน'}</p>
- <label className="field">เลือกไฟล์<input type="file" accept={mode==='import'?'.csv,text/csv':'.json,application/json'} disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void choose(f)}}/></label>
- {standard&&<><h3>My Money CSV รุ่น 1 · {rows.length} แถว</h3>
- <p className="small muted">ตรวจหมวดหมู่และวิธีชำระจากรหัสในไฟล์ ข้ามรายการเดิมและรายการที่เชื่อมกับแผน</p>
- <button type="button" className="button" disabled={busy} onClick={()=>void prepare()}>ตรวจตัวอย่างและรายการซ้ำ</button></>}
- {rows.length>0&&!standard&&<><h3>จับคู่หมวดหมู่ ({rows.length} แถว)</h3><p className="small muted">เลือกชื่อหมวดที่ตรงกันให้อัตโนมัติ กรุณาตรวจ Mapping ก่อนนำเข้า</p>{names.map(name=><SearchSelect key={name} label={name||'ไม่ระบุหมวด'} value={mapping[name]??''} disabled={busy||/บัตรเครดิต|สินเชื่อ|ผ่อน|หนี้/i.test(name)} options={[{value:'',label:'ข้าม / ยังไม่ทราบ'},...categories.map(c=>({value:c.id,label:c.name}))]} onChange={id=>{reset();setMapping(old=>({...old,[name]:id}))}}/>)}<button type="button" className="button" disabled={busy||!Object.values(mapping).some(Boolean)} onClick={()=>void prepare()}>ตรวจตัวอย่างและรายการซ้ำ</button></>}
- {busy&&<p role="status">กำลังตรวจข้อมูล…</p>}{issue&&<p role="alert" className="error-text">{issue}</p>}
- {preview&&<><div className="suggestion"><div><strong>{selected.length} รายการพร้อมนำเข้า</strong><p className="small">ข้าม / ไม่เลือก {preview.length-selected.length} แถว</p></div></div>
- <p className="small">รับแล้ว {money(income)} · จ่ายแล้ว {money(expense)} · สุทธิ {money(income-expense)}</p>
- <p className="small muted">รอดำเนินการ {pending.length} รายการ ยังไม่รวมในยอดสุทธิ</p>
- <p className="small muted">ทริปใหม่ของรายการที่เลือกจะถูกสร้างอัตโนมัติด้วยรหัสต้นทาง · ตรวจทุกแถวก่อนยืนยัน รายการที่อาจซ้ำหรือไม่ชัดเจนจะข้าม (รวมรายการที่เคยลบ){!standard&&' ยกเว้นแถวที่ระบุให้ตรวจแยกรายการและมีรหัสต้นทางต่างกัน'}</p>
- <div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตัวอย่างนำเข้า"><table><thead><tr><th>แถว</th><th>รายการ / ทริป</th><th>ยอด</th><th>ผลตรวจ</th></tr></thead><tbody>{(showAll?preview:preview.slice(0,20)).map(r=><tr key={r.source.row}><td>{r.source.row}</td><td>{r.source.title}<p className="small muted">{r.source.standard?.['ประเภท']??'รายจ่าย'} · {r.source.status} · {r.fields?.date??r.source.date}{r.source.tripName?' · '+r.source.tripName:''}</p></td><td>{r.fields?money(r.fields.amountMinor):r.source.amount}</td><td>{r.fields?<label className="checkline"><input type="checkbox" aria-label={'นำเข้าแถว '+r.source.row} checked={!excluded.includes(r.source.row)} onChange={e=>{setConfirmed(false);setExcluded(old=>e.target.checked?old.filter(n=>n!==r.source.row):[...old,r.source.row])}}/>นำเข้า</label>:r.issue}{r.warning&&<p className="small muted">{r.warning}</p>}</td></tr>)}</tbody></table></div>
- {preview.length>20&&<button type="button" className="button compact" onClick={()=>setShowAll(v=>!v)}>{showAll?'ย่อรายการ':'ดูครบทุกแถว'}</button>}</>}
- {source&&<dl className="summary-list"><div><dt>รายการในไฟล์ (รวมลบ)</dt><dd>{source.transactions.length}</dd></div><div><dt>แผน / ใบแจ้งยอด</dt><dd>{source.planning.plans.length} / {source.planning.statements.length}</dd></div><div><dt>เอกสารที่จะเพิ่ม / ตั้งค่าเริ่มต้น</dt><dd>{count}</dd></div></dl>}
- {backup&&(preview||source)&&<><button type="button" className="button" onClick={()=>{try{download(backup);setSaved(true);setIssue('')}catch(e){setSaved(false);setIssue(dataError(e))}}}><Download size={16}/>ดาวน์โหลดข้อมูลสำรองปัจจุบัน</button><label className="checkline"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{mode==='import'?'ปิดแท็บอื่นแล้ว ตรวจว่าไฟล์สำรองดาวน์โหลดสำเร็จ ตรวจรายรับ รายจ่าย และสถานะที่เลือกแล้ว ไม่ซ้ำกับแผน และแถวที่มีคำเตือนเป็นคนละรายการ':'ตรวจไฟล์และดาวน์โหลดสำรองเรียบร้อย ปิดแท็บอื่นแล้ว'}</label></>}
- {progress&&<p role="status">ดำเนินการ {progress} · หากขัดข้องใช้ไฟล์เดิมต่อก่อนใช้งาน</p>}
- </div></Editor>
+ }
+ function toggle(row:number){
+  setExcluded(previous=>{
+   const next=new Set(previous)
+   if(next.has(row))next.delete(row)
+   else next.add(row)
+   return next
+  })
+ }
+ const label=step===0?(busy?'กำลังตรวจ…':csv?'ตรวจตัวอย่างและรายการซ้ำ':'ตรวจข้อมูลกู้คืน'):
+  step===1?(count?'ไปขั้นยืนยัน ('+count+')':'เสร็จสิ้น'):'ยืนยัน'+action
+ return <Editor title={csv?'นำเข้ารายการจาก CSV':'กู้คืนข้อมูลสำรอง'} onClose={()=>{if(!busy)onClose()}}
+   onBack={step?()=>go(step-1):undefined} onNext={step===0?prepare:step===1?(count?()=>go(2):onClose):undefined}
+   saveLabel={label} saveDisabled={busy||(step===0&&!canCheck)||(step===2&&(!saved||!confirmed||!count))} onSave={save}>
+   <div className="data-flow data-stack">
+    <ol className="data-stages" ref={heading} tabIndex={-1} aria-label="ขั้นตอน">
+     {stages.map((name,i)=><li key={name} aria-current={i===step?'step':undefined}><span>{i<step?<Check size={15}/>:i+1}</span>{name}</li>)}
+    </ol>
+    {step===0?<div className="data-stack">
+     <p>{csv?'เลือก CSV จากรายการรับจ่าย รายงาน หรือไฟล์ทริปแบบเดิม':'เลือกไฟล์สำรอง My Money สำหรับพื้นที่ใหม่หรือกู้ต่อจากไฟล์เดิม'}</p>
+     <input hidden type="file" ref={input} accept={csv?'.csv,text/csv':'.json,application/json'} onChange={e=>{
+      const file=e.target.files?.[0]
+      e.target.value=''
+      if(file)void choose(file)
+     }}/>
+     <button type="button" disabled={busy} data-initial-focus className="data-file" onClick={()=>input.current?.click()}>
+      <FileUp size={25}/><strong>{fileName||'เลือกไฟล์ '+(csv?'CSV':'JSON')}</strong>
+      <span>{fileName?'เปลี่ยนไฟล์':(csv?'UTF-8 · ':'')+'ไม่เกิน 20 MB'}</span>
+     </button>
+     {!!rows.length&&<h3>{standard?'My Money CSV รุ่น 1':'จับคู่หมวดหมู่ทริป'} · {rows.length} แถว</h3>}
+     {standard&&<p className="small muted">ตรวจหมวดหมู่และวิธีชำระตามรหัส ข้ามรายการเดิม บัตร หนี้ และรายการที่เชื่อมแผน</p>}
+     {!!names.length&&<div className="data-mapping">{names.map(name=><SearchSelect key={name} label={name||'ไม่ระบุหมวด'} value={mapping[name]??''}
+       disabled={busy||/บัตรเครดิต|สินเชื่อ|ผ่อน|หนี้/i.test(name)} options={[{value:'',label:'ข้าม / ยังไม่ทราบ'},...categories.map(c=>({value:c.id,label:c.name}))]}
+       onChange={id=>setMapping(old=>({...old,[name]:id}))}/>)}</div>}
+     {source&&<p>สำรองเมื่อ {localTime(source.exportedAt)} · {source.transactions.length} รายการ</p>}
+     <p className="data-hint">ขั้นตรวจสอบจะอ่านข้อมูลปัจจุบันเพื่อเทียบกับไฟล์ ยังไม่มีการบันทึกหรือเขียนทับ</p>
+    </div>:<>
+     <p className="data-filename">{fileName}</p>
+     {csv?<ImportSummary selected={selected} total={preview.length}/>:source&&<RestoreSummary source={source} changes={changes} compact={step===2}/>}
+     {step===1&&csv&&<ImportReview rows={preview} excluded={excluded} toggle={toggle}/>}
+     {step===2&&backup&&<div className="data-confirm data-stack">
+      <h3>สำรองข้อมูลปัจจุบันก่อน{action}</h3>
+      <p className="small">ปิดแท็บอื่นและหยุดแก้ไขจากอุปกรณ์อื่นจนเสร็จ หากขัดข้อง ให้ตรวจข้อมูลอีกครั้งด้วยไฟล์เดิม</p>
+      <button type="button" className="button" onClick={()=>{
+       setConfirmed(false)
+       try{download(backup);setSaved(true);setIssue('')}catch(e){setSaved(false);setIssue(dataError(e))}
+      }}><Download size={17}/>{saved?'ดาวน์โหลดสำรองอีกครั้ง':'ดาวน์โหลดข้อมูลสำรองปัจจุบัน'}</button>
+      <label className="checkline"><input type="checkbox" checked={confirmed} disabled={!saved} onChange={e=>setConfirmed(e.target.checked)}/>
+       ตรวจไฟล์ที่ดาวน์โหลดแล้ว และยืนยัน{action} {count} {csv?'รายการ':'เอกสาร'}</label>
+     </div>}
+    </>}
+    {issue&&<p role="alert" className="error-text">{issue}</p>}
+    {progress&&<div role="status"><progress value={progress.done} max={progress.total}/> {progress.done} / {progress.total}</div>}
+   </div>
+ </Editor>
 }
-export default function DataPanel({uid,workspace}:{uid:string;workspace:Workspace}){
- const [mode,setMode]=useState<'import'|'restore'|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[issue,setIssue]=useState('')
- async function backup(){setBusy(true);setIssue('');setMessage('');try{download(await readBackup(uid));setMessage('สร้างไฟล์สำรองแล้ว ตรวจไฟล์ในเครื่องก่อนใช้งาน')}catch(e){setIssue(dataError(e))}finally{setBusy(false)}}
- return <section className="panel"><div className="section-heading"><span className="metric-icon"><Database size={20}/></span><div><h2 tabIndex={-1} id="data-tools">จัดการข้อมูล</h2><p className="small muted">นำเข้าและสำรองข้อมูลในเครื่อง</p></div></div><p className="small muted">ไฟล์มีข้อมูลส่วนตัว ไม่ควรส่งขึ้น GitHub ปิดแท็บอื่นก่อนสำรองหรือกู้คืน</p><div className="data-actions"><button type="button" className="button" disabled={busy} onClick={()=>void backup()}><Download size={16}/>{busy?'กำลังโหลด…':'สำรอง JSON'}</button><button type="button" className="button" disabled={busy} onClick={()=>setMode('import')}><Upload size={16}/>นำเข้า CSV</button><button type="button" className="button" disabled={busy} onClick={()=>setMode('restore')}>กู้คืน JSON</button></div>{message&&<p role="status" className="success-text">{message}</p>}{issue&&<p role="alert" className="error-text">{issue}</p>}{mode&&<DataDialog uid={uid} workspace={workspace} mode={mode} onClose={()=>setMode(null)} onDone={setMessage}/>}</section>
+
+export default function DataPanel({uid,workspace,operations=repository}:Props){
+ const key='my-money:last-backup:'+uid
+ const [last,setLast]=useState(()=>{try{return localStorage.getItem(key)}catch{return null}})
+ const [mode,setMode]=useState<Mode|null>(null)
+ const [exporting,setExporting]=useState(false)
+ const [month,setMonth]=useState(currentMonth)
+ const [busy,setBusy]=useState(false)
+ const [message,setMessage]=useState('')
+ const [issue,setIssue]=useState('')
+ function download(b:Backup){
+  downloadFile(backupFile(b),'my-money-'+b.exportedAt.slice(0,10)+'.backup.json')
+  setLast(b.exportedAt)
+  try{localStorage.setItem(key,b.exportedAt)}catch{/* Optional device hint only */}
+ }
+ async function backup(){
+  setBusy(true);setIssue('');setMessage('')
+  try{download(await operations.readBackup(uid));setMessage('สร้างไฟล์สำรองแล้ว กรุณาตรวจไฟล์ในเครื่อง')}
+  catch(e){setIssue(dataError(e))}finally{setBusy(false)}
+ }
+ function open(next:Mode){setIssue('');setMessage('');setMode(next)}
+ return <section className="panel data-center data-stack">
+  <div className="section-heading"><span className="metric-icon"><Database size={20}/></span><h2 tabIndex={-1} id="data-tools">จัดการข้อมูล</h2></div>
+  <div className="data-options">
+   <section className="data-option">
+    <h3><ShieldCheck size={21}/>ข้อมูลทั้งระบบ <span>JSON</span></h3>
+    <p>เก็บรายการ แผน หนี้ ทริป และการตั้งค่าทั้งหมดไว้ในไฟล์เดียว</p>
+    <p className="small muted">{last?'สร้างไฟล์ล่าสุดบนเครื่องนี้ · '+localTime(last):'ยังไม่มีประวัติสร้างไฟล์บนเครื่องนี้'}</p>
+    <div><button type="button" className="button primary" disabled={busy} onClick={()=>void backup()}><Download size={16}/>{busy?'กำลังสำรอง…':'สำรอง JSON'}</button>
+     <button type="button" className="button" disabled={busy} onClick={()=>open('restore')}><Upload size={16}/>กู้คืน JSON</button></div>
+   </section>
+   <section className="data-option csv">
+    <h3><FileSpreadsheet size={21}/>รายการรับจ่าย <span>CSV</span></h3>
+    <p>ใช้กับ Excel หรือนำเข้ารายรับรายจ่ายทั่วไป ใช้ JSON เมื่อต้องการกู้คืนแผนและหนี้</p>
+    <div><button className="button" type="button" disabled={busy} onClick={()=>open('import')}><Upload size={16}/>นำเข้า CSV</button>
+     <button className="button" type="button" disabled={busy} onClick={()=>{setMessage('');setIssue('');setMonth(currentMonth());setExporting(true)}}><Download size={16}/>ส่งออก CSV</button></div>
+   </section>
+  </div>
+  <p className="small muted">ไฟล์มีข้อมูลการเงินส่วนตัว ควรเก็บไว้ในที่ปลอดภัย</p>
+  {message&&<p role="status" className="success-text">{message}</p>}
+  {issue&&<p role="alert" className="error-text">{issue}</p>}
+  {mode&&<DataDialog uid={uid} workspace={workspace} operations={operations} mode={mode} download={download} onClose={()=>setMode(null)} onDone={setMessage}/>}
+  {exporting&&<Editor title="ส่งออกรายการ CSV" saveLabel="ดาวน์โหลด CSV" onClose={()=>setExporting(false)} onSave={async()=>{
+   const entries=sortEntries(await operations.loadMonth(uid,month))
+   if(!entries.length)throw Error('เดือนนี้ไม่มีรายการ กรุณาเลือกเดือนอื่น')
+   const error=downloadTransactionsCsv(entries,workspace,month)
+   if(error)throw Error(error)
+   setMessage('ส่งออก CSV แล้ว '+entries.length+' รายการ')
+  }}>
+   <div className="data-stack"><DatePicker label="เดือนที่ส่งออก" mode="month" value={month} onChange={setMonth}/>
+    <p className="small muted">ไฟล์รวมรายการทั้งเดือน หากต้องการเลือกช่วงวันหรือทริป ให้ส่งออกจากหน้ารายการรับจ่าย</p></div>
+  </Editor>}
+ </section>
 }

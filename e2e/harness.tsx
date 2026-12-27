@@ -57,7 +57,7 @@ if(calendar||csvReports){
   const base={...historyData.entries[0],occurrenceId:null}
   client.setQueryData(['uid','test','transactions',month],[
     historyData.entries[0],
-    {...base,id:'salary',title:'เงินเดือน',type:'income',amountMinor:3200050},
+    {...base,id:'salary',title:'เงินเดือน',type:'income',categoryId:'salary',amountMinor:3200050},
     {...base,id:'credit',title:'ซื้อด้วยบัตร',treatment:'cardPurchase',amountMinor:990000},
     {...base,id:'later',title:'ค่าน้ำ',status:'pending',amountMinor:50000},
   ])
@@ -82,7 +82,12 @@ function Harness(){
     {view==='planning'&&<PlanningPage uid="test" workspace={workspace}/>}
     {view==='dashboard'&&<DashboardPage uid="test" workspace={workspace}/>}
     {(view==='reports'||csvReports)&&<ReportsPage uid="test" workspace={workspace}/>}
-    {view==='csv-import'&&<DataPanel uid="test" workspace={workspace}/>}
+    {view==='csv-import'&&<DataPanel uid="test" workspace={workspace} operations={{
+      readBackup:async()=>({format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,planning:emptyPlanning(),transactions:[]}),
+      loadMonth:async()=>[historyData.entries[0]],
+      importRows:async(_,rows)=>{setNotice('บันทึกจำลอง '+rows.length);return rows.length},
+      restoreBackup:async()=>{setNotice('กู้คืนจำลอง');return 1},
+    }}/>}
     {view==='expense'&&<EntryEditor workspace={workspace} history={[]} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice('ปิดฟอร์ม')} save={async()=>{setNotice('บันทึกรายจ่ายจำลอง')}} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}
     {view==='paylater'&&<PayLaterEditor workspace={workspace} data={planning} methodId="spay" onClose={()=>setNotice('ปิด Pay Later')} save={async(_id,rows)=>{setNotice('บันทึก '+rows.length+' เดือน')}}/>}
     {view==='history'&&<UpcomingPanel uid="test" workspace={workspace} data={historyData} events={buildOccurrences(historyData,workspace,today)} month={month} onMonth={()=>{}} save={async cmd=>{if(cmd.kind==='statement')setNotice(cmd.remove?'ลบบิลจำลอง':'แก้บิลจำลอง')}} busy={false}/>}
