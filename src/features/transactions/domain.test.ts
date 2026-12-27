@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Timestamp } from 'firebase/firestore'
 import { seedWorkspace } from '../settings/schema'
+import { calendarMonth } from './calendar'
 import { cardCycle, cashTotals, csvText, filterEntries, makeFields, monthsInRange, repeatChoices, repeatDraft, suggestCategory, transactionSchema } from './domain'
 import type { Entry, EntryDraft } from './domain'
 
@@ -16,6 +17,27 @@ function entry(changes:Partial<EntryDraft>={},id='a'):Entry{
   return {...makeFields(draft(changes),workspace(),undefined,today),id,schemaVersion:1,revision:1,createdAt:Timestamp.fromMillis(0),updatedAt:Timestamp.fromMillis(0),deletedAt:null}
 }
 describe('transaction rules',()=>{
+  it('reconciles daily cash before pagination without charging purchases twice',()=>{
+    const entries:Entry[]=[
+      ...Array.from({length:51},(_,i)=>entry({amountMinor:101},String(i))),
+      entry({treatment:'cardPurchase',paymentMethodId:'card'},'credit'),
+      {...entry({},'contract'),treatment:'installmentPurchase'},
+      {...entry({date:'2026-12-08'},'payment'),occurrenceId:'card:2026-12'},
+      entry({type:'income',categoryId:'extra',subcategoryId:null,treatment:'loanProceeds'},'loan'),
+      entry({status:'pending',date:'2026-12-10'},'later'),
+      {...entry({},'removed'),deletedAt:Timestamp.fromMillis(1)},
+    ]
+    const days=calendarMonth(entries,'2026-12',today)
+    expect(days[8]).toMatchObject({cashOut:5151,actualEarned:0,cashIn:6500,cardPurchases:6500,installmentPurchases:6500})
+    expect(days[7].cashOut).toBe(6500)
+    expect(days[9]).toMatchObject({pendingExpense:6500,cashOut:0})
+    expect(days.flatMap(d=>d.rows)).toHaveLength(entries.length-1)
+    for(const key of ['cashIn','cashOut','actualEarned','pendingExpense'] as const){
+      expect(days.reduce((sum,d)=>sum+d[key],0)).toBe(cashTotals(entries,today)[key])
+    }
+    expect(calendarMonth(entries,'2024-02',today)).toHaveLength(29)
+    expect(calendarMonth(entries,'2026-02',today).flatMap(d=>d.rows)).toEqual([])
+  })
   it('creates ordinary fields and preserves integer amounts',()=>{const e=entry();expect(e.month).toBe('2026-12');expect(e.amountMinor).toBe(6500);expect(e.planningRelevant).toBe(false);expect(transactionSchema.parse(e)).toEqual(e)})
   it('assigns trips optionally and filters by stable ID',()=>{
     const ws=workspace()

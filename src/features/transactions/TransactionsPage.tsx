@@ -1,3 +1,5 @@
+import { CashCalendar, DaySummary, LedgerViewSwitch } from './CashCalendar'
+import { calendarMonth } from './calendar'
 import { SlipDialog } from '../slips/SlipDialog'
 import { linkSlip } from '../slips/repository'
 import { ScanLine } from 'lucide-react'
@@ -39,6 +41,28 @@ const pageSize=50
 type Editing={type:Entry['type'];original?:Entry}
 export default function TransactionsPage({uid,workspace}:{uid:string;workspace:Workspace}){
   const [params,setParams]=useSearchParams()
+  const viewKey='my-money:ledger-view:'+uid
+  const [calendar,setCalendar]=useState(()=>{
+    if(params.get('view')==='calendar')return true
+    try{return localStorage.getItem(viewKey)==='calendar'}catch{return false}
+  })
+  const [selectedDate,setSelectedDate]=useState('')
+  function changeView(next:boolean){
+    setCalendar(next)
+    setExpandedRow(null)
+    setShown(pageSize)
+    try{localStorage.setItem(viewKey,next?'calendar':'list')}catch{/* Session only */}
+    if(params.has('view')){
+      const updated=new URLSearchParams(params)
+      updated.delete('view')
+      setParams(updated,{replace:true})
+    }
+  }
+  function pickDay(date:string){
+    setSelectedDate(date)
+    setExpandedRow(null)
+    setShown(pageSize)
+  }
   const lastExpenseTripKey='my-money:last-expense-trip:'+uid
   const [lastExpenseTripId,setLastExpenseTripId]=useState<string|null>(()=>{
     try{return localStorage.getItem(lastExpenseTripKey)}catch{return null}
@@ -103,7 +127,16 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const historyProblem=queries.find((result,i)=>[current,prior].includes(queryMonths[i])&&result.isError)
   const historyMessage=historyProblem?dataError(historyProblem.error):''
   const visible=filterEntries(entries,filters,workspace,allDates)
-  const totals=cashTotals(visible)
+  const today=bangkokToday()
+  const totals=cashTotals(visible,today)
+  const calendarMonths=allDates?[...new Set(visible.map(e=>e.date.slice(0,7)))].sort():months
+  const inScope=(date:string)=>allDates?calendarMonths.includes(date.slice(0,7)):date>=filters.start&&date<=filters.end
+  const focusDate=selectedDate&&inScope(selectedDate)?selectedDate:
+    inScope(today)&&(!filterCount||visible.some(e=>e.date===today))?today:
+    visible[0]?.date??(allDates?today:filters.start)
+  const days=calendar?calendarMonth(visible,focusDate.slice(0,7),today):[]
+  const day=days.find(d=>d.date===focusDate)
+  const rows=day?.rows??visible
   const mutation=useMutation({
     mutationFn:(change:EntryChange)=>saveEntry(uid,change,convertScenario?.kind==='income'?convertScenario:undefined),
     onSuccess:async(entry,change)=>{
@@ -174,7 +207,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     await refreshPlanning()
     if(conversion){await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}
   }
-  function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));setShown(pageSize);setExpandedRow(null)}
+  function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));pickDay('')}
   function chooseTrip(nextTrip:string){
     if(nextTrip===tripId)return
     const specific=isSpecificTrip(nextTrip)
@@ -195,7 +228,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       patch(range);setRangeError('')
     }catch(error){setRangeError(dataError(error))}
   }
-  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setUseTripDateRange(false);setShown(pageSize);setExpandedRow(null)}
+  function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setUseTripDateRange(false);pickDay('')}
   function download(){
     const url=URL.createObjectURL(new Blob([csvText(visible,workspace)],{type:'text/csv;charset=utf-8'}))
     const scope=allDates?'trip-all-dates':filters.start+'_'+filters.end
@@ -223,6 +256,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     {tab==='due'&&(planningQuery.isPending?<section className="panel state-box" role="status">กำลังโหลดยอดรอชำระ…</section>:planningQuery.isError||!planning?<section className="panel state-box" role="alert"><p>{dataError(planningQuery.error)}</p></section>:<UpcomingPanel uid={uid} workspace={workspace} data={planning} events={events} month={dueMonth} onMonth={setDueMonth} save={savePlanning} busy={false}/>)}
     {tab==='debt'&&(planningQuery.isPending?<section className="panel state-box" role="status">กำลังโหลดหนี้และผ่อน…</section>:planningQuery.isError||!planning?<section className="panel state-box" role="alert"><p>{dataError(planningQuery.error)}</p></section>:<DebtPanel workspace={workspace} data={planning} events={events} save={savePlanning}/>)}
     {tab==='all'&&<>
+    <LedgerViewSwitch calendar={calendar} change={changeView}/>
     <section className="panel ledger-filter-panel transaction-filters" aria-label="ตัวกรองรายการ">
       {!allDates&&<>
       <div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={filters.start.slice(0,7)} onChange={selectMonth}/><button className="icon-button" aria-label="เดือนถัดไป" type="button" onClick={()=>selectMonth(shiftMonth(filters.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><PeriodPresets current={current} selected={filters.start.slice(0,7)} custom={rangeMode==='custom'} onMonth={selectMonth} onCustom={()=>setRangeMode('custom')}/></div>
@@ -257,10 +291,15 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
         <section className="panel cash-card expense"><div className="cash-label"><ArrowUpRight size={19}/>เงินออกจริง</div><strong>{money(totals.cashOut)}</strong><p className="small muted">ไม่รวมยอดซื้อผ่านบัตร</p></section>
         <section className="panel cash-card remaining"><div className="cash-label"><Wallet size={19}/>เงินสดสุทธิ</div><strong>{money(totals.cashIn-totals.cashOut)}</strong><p className="small muted">รวมเงินกู้ที่ได้รับ หากมี</p></section>
       </div>
-      <section className="panel ledger-panel"><div className="panel-head"><div><h2>รายการบันทึก</h2><p className="small muted" role="status">{visible.length} รายการ · ซื้อผ่านบัตร {money(totals.cardPurchases)}</p><p className="small muted">รอรับ {money(totals.pendingIncome)} · รอจ่าย {money(totals.pendingExpense)}</p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
-      {!visible.length?<div className="state-box"><Wallet size={28}/><h3>ไม่พบรายการ</h3><p>{filterCount?'ลองเปลี่ยนหรือล้างตัวกรอง':'เพิ่มรายการใหม่หรือเลือกช่วงเวลาอื่น'}</p></div>:<div className="ledger-list">
+      <section className="panel ledger-panel"><div className="panel-head"><div><h2>{calendar?(allDates?'ทั้งทริป':months.length>1?'รวมทั้งช่วง':'เงินสดรายวัน'):'รายการบันทึก'}</h2><p className="small muted" role="status">{visible.length} รายการ · ซื้อผ่านบัตร {money(totals.cardPurchases)}</p><p className="small muted">รอรับ {money(totals.pendingIncome)} · รอจ่าย {money(totals.pendingExpense)}</p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
+      <div className={day?'calendar-layout':undefined}>
+      {day&&<CashCalendar days={days} selected={day} today={today} months={calendarMonths}
+        start={allDates?undefined:filters.start} end={allDates?undefined:filters.end} select={pickDay}/>}
+      <div className={day?'calendar-detail':undefined}>
+      {day&&<DaySummary day={day}/>}
+      {day&&!rows.length?<p className="small muted">{filterCount?'ไม่พบรายการวันนี้ตามตัวกรอง':'ไม่มีรายการในวันที่เลือก'}</p>:!rows.length?<div className="state-box"><Wallet size={28}/><h3>ไม่พบรายการ</h3><p>{filterCount?'ลองเปลี่ยนหรือล้างตัวกรอง':'เพิ่มรายการใหม่หรือเลือกช่วงเวลาอื่น'}</p></div>:<div className="ledger-list">
         <div className="ledger-row ledger-header" aria-hidden="true"><span>รายการ / หมวดหมู่</span><span>จำนวนเงิน</span><span>สถานะ</span><span className="ledger-action-heading">จัดการ</span></div>
-        {visible.slice(0,shown).map((entry,index)=>{
+        {rows.slice(0,shown).map((entry,index)=>{
           const category=workspace.categories.items.find(c=>c.id===entry.categoryId),method=workspace.methods.items.find(m=>m.id===entry.paymentMethodId)
           const child=category?.children.find(c=>c.id===entry.subcategoryId)
           const trip=workspace.trips.items.find(t=>t.id===entry.tripId)
@@ -269,7 +308,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
           const cashEvent=entry.treatment==='cardPurchase'||entry.treatment==='installmentPurchase'
           const status=entry.type==='income'?(pending?'รอรับ':'รับแล้ว'):cashEvent?entry.treatment==='installmentPurchase'?'ซื้อแบบผ่อน':'ซื้อผ่านบัตร':(pending?'รอจ่าย':'จ่ายแล้ว')
           return <Fragment key={entry.id}>
-          {visible[index-1]?.date!==entry.date&&<h3 className="ledger-day"><time dateTime={entry.date}>{dateLabel(entry.date)}</time></h3>}
+          {!day&&rows[index-1]?.date!==entry.date&&<h3 className="ledger-day"><time dateTime={entry.date}>{dateLabel(entry.date)}</time></h3>}
           <article className={'ledger-row compact-ledger-row'+(expanded?' expanded':'')} aria-label={dateLabel(entry.date)}>
             <div className="ledger-name">
               <span className="category-icon" aria-hidden="true" style={{background:(category?.color??'#6366f1')+'1a'}}>{category?.icon??'📦'}</span>
@@ -279,7 +318,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
                 {(entry.replacesIncome||entry.tripId||entry.treatment!=='ordinary'||isLinked||isOrigin)&&<p className="ledger-meta ledger-extra">{[entry.replacesIncome==='salary'?'แทนเงินเดือนตามแผน':entry.replacesIncome==='extra'?'แทนรายได้ประจำอื่น':'',entry.tripId?'ทริป: '+(trip?.name??entry.tripId):'',entry.treatment==='cardPurchase'?'ซื้อผ่านบัตร · ครบกำหนด '+(entry.cardDue?dateLabel(entry.cardDue):'–'):'',entry.treatment==='installmentPurchase'?'ชำระตามตารางผ่อน':'',entry.treatment==='loanProceeds'?(entry.originPlanId?'ถอนเงินผ่อน · ไม่ใช่รายได้':'เงินกู้ที่ได้รับ'):'',isLinked?'ชำระหนี้ / แผน':'',isOrigin&&!isLinked?'เชื่อมแผนผ่อนแล้ว':''].filter(Boolean).join(' · ')}</p>}
               </div>
             </div>
-            <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>
+            {day&&(pending||cashEvent)?<strong className="ledger-amount muted">{money(entry.amountMinor)}</strong>:
+              <strong className={'ledger-amount '+(entry.type==='income'?'income-text':'expense-text')}>{entry.type==='income'?'+':'−'}{money(entry.amountMinor)}</strong>}
             <span className={'tag ledger-status '+(pending?'pending-tag':'settled-tag')}>{status}</span>
             <button className="icon-button ledger-manage" type="button" aria-label={'จัดการ '+entry.title} title="จัดการรายการ" aria-expanded={expanded} aria-controls={expanded?actionsId:undefined} onClick={()=>setExpandedRow(expanded?null:entry.id)}><MoreHorizontal size={20}/></button>
             {expanded&&<div className="ledger-action-panel" id={actionsId}>
@@ -292,8 +332,10 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
             </div>}
           </article></Fragment>
         })}
-        {shown<visible.length&&<button className="button wide" type="button" onClick={()=>setShown(old=>old+pageSize)}>แสดงเพิ่ม ({visible.length-shown} รายการ)</button>}
+        {shown<rows.length&&<button className="button wide" type="button" onClick={()=>setShown(old=>old+pageSize)}>แสดงเพิ่ม ({rows.length-shown} รายการ)</button>}
       </div>}
+      </div>
+      </div>
       </section>
     </>}
     </>}
