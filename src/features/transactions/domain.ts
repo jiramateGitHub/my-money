@@ -141,12 +141,29 @@ export function monthsInRange(start:string,end:string){
   for(let m=start.slice(0,7);m<=end.slice(0,7);m=shiftMonth(m,1)){months.push(m);if(months.length>120)throw new Error('เลือกช่วงเวลาไม่เกิน 10 ปีต่อครั้ง')}
   return months
 }
+export const csvVersion='my-money-transactions-v1'
+export const csvColumns=['วันที่ (ค.ศ.)','รายการ','ประเภท','หมวดหมู่','หมวดหมู่ย่อย','จำนวนเงิน (บาท)','สถานะ','วิธีชำระ','หมายเหตุ','ลักษณะกระแสเงินสด','รหัสแผน','บัตรเครดิต','วันครบกำหนดบัตร','tripId','ชื่อทริป',
+  'format','transactionId','categoryId','subcategoryId','paymentMethodId','tripStartDate','replacesIncome','slipHash','slipTime'] as const
+export type CsvRecord=Record<typeof csvColumns[number],string>
 export function csvText(entries:Entry[],workspace:Workspace){
-  const cell=(value:unknown)=>'"'+String(value??'').replace(/^[\s\uFEFF]*[=+@-]/,match=>"'"+match).replace(/"/g,'""')+'"'
-  const lines=[['วันที่ (ค.ศ.)','รายการ','ประเภท','หมวดหมู่','หมวดหมู่ย่อย','จำนวนเงิน (บาท)','สถานะ','วิธีชำระ','หมายเหตุ','ลักษณะกระแสเงินสด','รหัสแผน','บัตรเครดิต','วันครบกำหนดบัตร','tripId','ชื่อทริป']]
+  // Escape literal apostrophes too, so reversing the Excel protection is unambiguous.
+  const cell=(value:string)=>'"'+value.replace(/^(?:'|[\s\uFEFF]*[=+@-])/,match=>"'"+match).replace(/"/g,'""')+'"'
+  const lines=[csvColumns.map(cell).join(',')]
   for(const e of entries){
+    if(e.deletedAt)continue
     const cat=workspace.categories.items.find(c=>c.id===e.categoryId),method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
-    lines.push([e.date,e.title,e.type==='income'?'รายรับ':'รายจ่าย',cat?.name??e.categoryId,cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',minorInput(e.amountMinor),e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',method?.name??'',e.note,e.treatment,e.occurrenceId??e.originPlanId??'',e.cardId?method?.name??e.cardId:'',e.cardDue??'',e.tripId??'',workspace.trips.items.find(t=>t.id===e.tripId)?.name??''])
+    const trip=workspace.trips.items.find(t=>t.id===e.tripId)
+    const row:CsvRecord={
+      'วันที่ (ค.ศ.)':e.date,'รายการ':e.title,'ประเภท':e.type==='income'?'รายรับ':'รายจ่าย',
+      'หมวดหมู่':cat?.name??e.categoryId,'หมวดหมู่ย่อย':cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',
+      'จำนวนเงิน (บาท)':minorInput(e.amountMinor),'สถานะ':e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',
+      'วิธีชำระ':method?.name??'','หมายเหตุ':e.note,'ลักษณะกระแสเงินสด':e.treatment,
+      'รหัสแผน':e.occurrenceId??e.originPlanId??e.planId??e.statementId??'','บัตรเครดิต':e.cardId?method?.name??e.cardId:'','วันครบกำหนดบัตร':e.cardDue??'',
+      tripId:e.tripId??'','ชื่อทริป':trip?.name??'',tripStartDate:trip?.startDate??'',
+      format:csvVersion,transactionId:e.id,categoryId:e.categoryId,subcategoryId:e.subcategoryId??'',paymentMethodId:e.paymentMethodId??'',
+      replacesIncome:e.replacesIncome??'',slipHash:e.slipHash??'',slipTime:e.slipTime??'',
+    }
+    lines.push(csvColumns.map(key=>cell(row[key])).join(','))
   }
-  return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n')
+  return '\uFEFF'+lines.join('\r\n')
 }

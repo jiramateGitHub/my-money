@@ -2,12 +2,13 @@ import { Timestamp } from 'firebase/firestore'
 import { z } from 'zod'
 import { parseWorkspace,financeSchema,schemas,tripSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
-import { transactionSchema,makeFields,isoDate,normalizeTitle } from '../transactions/domain'
+import { transactionSchema,transactionFields,makeFields,isoDate,normalizeTitle,csvColumns,csvVersion,type CsvRecord } from '../transactions/domain'
 import type { Entry,EntryFields } from '../transactions/domain'
 import { planSchema,statementSchema,adjustmentSchema,buildOccurrences,statementTotal,paylaterBillSchema,paylaterBillsOf,scenarioSchema } from '../planning/domain'
 import type { PlanningData,Scenario } from '../planning/domain'
 import { parseMinor } from '../../lib/money'
 import { bangkokToday } from '../../lib/dates'
+import { maxDataBytes } from './files'
 
 export const workspacePaths:Record<WorkspaceKey,string>={profile:'',categories:'masters/categories',methods:'masters/paymentMethods',trips:'masters/trips',preferences:'configs/preferences',finance:'configs/finance'}
 export const groups=['transactions','plans','statements','adjustments','monthlyConfigs','paylaterBills','scenarios'] as const
@@ -27,7 +28,6 @@ export function serializeBackup(b:Backup){
  void entries
  return JSON.stringify({...b,planning:{...planning,financeHistory:planning.financeHistory??[],paylaterBills:paylaterBillsOf(b.planning)},scenarios:b.scenarios??[]})
 }
-export const maxDataBytes=20*1024*1024
 export function backupFile(b:Backup){
  const text=serializeBackup(b)
  const file=new Blob([text],{type:'application/json'})
@@ -148,9 +148,26 @@ const dateFrom=(value:string)=>{
  if(m){let y=Number(m[3]);if(y>=2500&&y<=2700)y-=543;v=y+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')}
  return isoDate.parse(v)
 }
-export type SourceRow={row:number;sourceId:string;date:string;title:string;category:string;status:string;amount:string;note:string;tripId?:string;tripName?:string;tripStartDate?:string;allowSameFingerprint?:boolean}
+export type SourceRow={row:number;sourceId:string;date:string;title:string;category:string;status:string;amount:string;note:string;tripId?:string;tripName?:string;tripStartDate?:string;allowSameFingerprint?:boolean;standard?:CsvRecord}
+function standardRows(rows:string[][],header:number):SourceRow[]{
+ const keys=rows[header].map(s=>s.trim())
+ if(new Set(keys).size!==keys.length||!csvColumns.every(key=>keys.includes(key)))
+  throw Error('หัวตาราง CSV ไม่ครบหรือซ้ำ กรุณาส่งออก CSV รุ่นล่าสุดจาก My Money')
+ const indices=csvColumns.map(key=>keys.indexOf(key))
+ return rows.slice(header+1).flatMap((cells,i)=>{
+  if(!cells.some(s=>s.trim()))return []
+  const row=header+i+2
+  if(cells.length!==keys.length)throw Error('จำนวนคอลัมน์ไม่ตรงกับหัวตารางที่แถว '+row)
+  const r=Object.fromEntries(csvColumns.map((key,j)=>[key,cells[indices[j]].trim().replace(/^'(?='|[=+@-])/,'')])) as CsvRecord
+  if(r.format!==csvVersion)throw Error('ไม่รองรับเวอร์ชัน CSV ที่แถว '+row)
+  return [{row,standard:r,sourceId:r.transactionId,date:r['วันที่ (ค.ศ.)'],title:r['รายการ'],category:r['หมวดหมู่'],
+   status:r['สถานะ'],amount:r['จำนวนเงิน (บาท)'],note:r['หมายเหตุ'],tripId:r.tripId,tripName:r['ชื่อทริป'],tripStartDate:r.tripStartDate}]
+ })
+}
 export function tripRows(csv:string):SourceRow[]{
  const rows=parseCsv(csv)
+ const first=rows.findIndex(r=>r.some(s=>s.trim()))
+ if(first>=0&&rows[first].some(s=>['format','transactionId','วันที่ (ค.ศ.)'].includes(s.trim())))return standardRows(rows,first)
  const required=['วันที่','รายการ','หมวดหมู่','สถานะ','จำนวนเงิน','transactionIds']
  const header=rows.findIndex(r=>required.every(v=>r.map(s=>s.trim()).includes(v)))
  if(header<0)throw Error('ไม่พบหัวตารางที่ต้องการใน CSV: '+required.join(', '))
@@ -174,8 +191,29 @@ export function withImportedTrips(ws:Workspace,rows:SourceRow[]):Workspace{
  }
  return parseWorkspace({...ws,trips:{...ws.trips,items}})
 }
-export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string;warning?:string}
+export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string;warning?:string;alreadyPresent?:boolean}
 export const fingerprint=(e:Pick<EntryFields,'date'|'type'|'title'|'amountMinor'>)=>[e.date,e.type,normalizeTitle(e.title),e.amountMinor].join('|')
+function standardFields(source:SourceRow,r:CsvRecord,ws:Workspace,today:string){
+ if(!/^[A-Za-z0-9_-]{1,128}$/.test(source.sourceId)||/^__.*__$/.test(source.sourceId))throw Error('รหัสรายการไม่ถูกต้อง')
+ if(r['ลักษณะกระแสเงินสด']!=='ordinary'||r['รหัสแผน']||r['บัตรเครดิต']||r['วันครบกำหนดบัตร']||r.replacesIncome)
+  throw Error('รายการบัตร ผ่อน กู้ หรือเชื่อมกับแผน ใช้ไฟล์สำรอง JSON')
+ const type=r['ประเภท']==='รายรับ'?'income':r['ประเภท']==='รายจ่าย'?'expense':null
+ const status=source.status==='เสร็จสิ้น'?'settled':source.status==='รอดำเนินการ'?'pending':null
+ if(!type||!status)throw Error('ประเภทหรือสถานะไม่ถูกต้อง')
+ const category=ws.categories.items.find(c=>c.id===r.categoryId)
+ const child=category?.children.find(c=>c.id===r.subcategoryId)
+ const method=ws.methods.items.find(m=>m.id===r.paymentMethodId)
+ if(!category||category.name!==source.category||category.purpose==='credit'||(child?.name??'')!==r['หมวดหมู่ย่อย'])
+  throw Error('หมวดหมู่ไม่ตรงกับการตั้งค่าหรือเป็นหมวดชำระบัตร')
+ if((method?.name??'')!==r['วิธีชำระ']||method?.kind==='paylater'||method?.kind==='credit')throw Error('วิธีชำระไม่ตรงหรือเป็นบัตร/Pay Later')
+ const trip=ws.trips.items.find(t=>t.id===source.tripId)
+ if(source.tripId&&(type==='income'||trip?.name!==source.tripName||(trip?.startDate??'')!==source.tripStartDate))throw Error('ข้อมูลทริปไม่ตรงกัน')
+ if(r.slipTime&&!r.slipHash||r.slipHash&&status!=='settled')throw Error('ข้อมูลสลิปไม่ครบหรือสถานะไม่ถูกต้อง')
+ const fields=makeFields({type,status,date:isoDate.parse(source.date),title:source.title,amountMinor:parseMinor(source.amount),
+  categoryId:r.categoryId,subcategoryId:r.subcategoryId||null,paymentMethodId:r.paymentMethodId||null,
+  treatment:'ordinary',note:source.note,tripId:r.tripId||null},ws,undefined,today)
+ return transactionFields.parse({...fields,...(r.slipHash?{slipHash:r.slipHash}:{}),...(r.slipTime?{slipTime:r.slipTime}:{})})
+}
 export function suggestedMapping(rows:SourceRow[],ws:Workspace):Record<string,string>{
  const active=ws.categories.items.filter(c=>c.type==='expense'&&!c.archived&&c.purpose!=='credit')
  return Object.fromEntries([...new Set(rows.map(r=>r.category))].map(name=>[name,active.find(c=>normalizeTitle(c.name)===normalizeTitle(name))?.id??'']))
@@ -183,13 +221,31 @@ export function suggestedMapping(rows:SourceRow[],ws:Workspace):Record<string,st
 export async function previewImport(rows:SourceRow[],mapping:Record<string,string>,ws:Workspace,existing:Entry[],today=bangkokToday()):Promise<ImportRow[]>{
  const importWorkspace=withImportedTrips(ws,rows)
  const known=new Map(existing.map(e=>[e.id,e])),seen=new Set<string>(),matches=new Map<string,(string|null)[]>()
+ const hashes=new Set(existing.flatMap(e=>e.slipHash?[e.slipHash]:[]))
+ const ids=new Set<string>(),duplicates=new Set<string>()
+ for(const r of rows)if(r.standard){
+  if(ids.has(r.sourceId))duplicates.add(r.sourceId)
+  ids.add(r.sourceId)
+ }
  for(const e of existing){const key=fingerprint(e);matches.set(key,[...(matches.get(key)??[]),e.importKey])}
- return Promise.all(rows.map(async source=>{
+ return Promise.all(rows.map(async (source):Promise<ImportRow>=>{
   try{
+   if(source.standard){
+    const id=source.sourceId,old=known.get(id)
+    if(duplicates.has(id))return {source,id,issue:'รหัสรายการซ้ำในไฟล์'}
+    if(old?.deletedAt)return {source,id,issue:'รายการนี้เคยถูกลบแล้ว'}
+    const fields=standardFields(source,source.standard,importWorkspace,today)
+    if(old){
+     const same=Object.entries(fields).every(([k,v])=>k==='importKey'||(old[k as keyof Entry]??null)===(v??null))
+      &&!old.replacesIncome&&old.slipHash===fields.slipHash&&old.slipTime===fields.slipTime
+     return {source,id,alreadyPresent:same,issue:same?'มีรายการนี้แล้ว':'รหัสเดิมแต่ข้อมูลต่างกัน ไม่เขียนทับ'}
+    }
+    return {source,id,fields}
+   }
    if(!source.sourceId||source.sourceId.length>300||/[,;\s]/.test(source.sourceId))throw Error('รหัสต้นทางว่างหรือหลายรายการ — ตรวจเอง')
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('trip-v1:'+source.sourceId))
    const id='import-'+Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
-   if(known.has(id))return {source,id,issue:'มีรหัสต้นทางแล้ว (รวมรายการลบ)'}
+   if(known.has(id))return {source,id,alreadyPresent:true,issue:'มีรหัสต้นทางแล้ว (รวมรายการลบ)'}
    if(/บัตรเครดิต|สินเชื่อ|ผ่อน|หนี้/i.test(source.category))return {source,id,issue:'หมวดบัตร/หนี้ — จัดการแยกจากการนำเข้าเงินสด'}
    if(!mapping[source.category])return {source,id,issue:'ยังไม่เลือกหมวด / ข้าม'}
    const date=dateFrom(source.date),status=source.status==='จ่ายแล้ว'?'settled':source.status==='ยังไม่จ่าย'?'pending':null
@@ -198,9 +254,13 @@ export async function previewImport(rows:SourceRow[],mapping:Record<string,strin
    const fields=makeFields({type:'expense',title:source.title,date,amountMinor:parseMinor(source.amount.replace(/,/g,'')),categoryId:mapping[source.category],subcategoryId:null,paymentMethodId:null,status,treatment:'ordinary',note:source.note,tripId:source.tripId||null},importWorkspace,undefined,today)
    fields.importKey='trip-v1:'+source.sourceId
    return {source,id,fields}
-  }catch(e){return {source,id:'row-'+source.row,issue:e instanceof Error?e.message:'ข้อมูลไม่ถูกต้อง'}}
+  }catch(e){return {source,id:source.standard?source.sourceId:'row-'+source.row,issue:e instanceof Error?e.message:'ข้อมูลไม่ถูกต้อง'}}
  })).then(results=>results.map(r=>{
   if(!r.fields)return r
+  if(r.fields.slipHash){
+   if(hashes.has(r.fields.slipHash))return {...r,fields:undefined,issue:'เลขอ้างอิงสลิปซ้ำ'}
+   hashes.add(r.fields.slipHash)
+  }
   const key=fingerprint(r.fields)
   const matchesForKey=matches.get(key)??[]
   const sameFingerprintAllowed=r.source.allowSameFingerprint&&matchesForKey.every(k=>k?.startsWith('trip-v1:')&&k!==r.fields!.importKey)

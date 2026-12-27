@@ -1,8 +1,8 @@
 import { beforeEach,describe,it,expect,vi } from 'vitest'
 import { seedWorkspace } from '../settings/schema'
 import { auditNew,buildOccurrences,emptyPlanning,forecastPreview,makeSchedule } from '../planning/domain'
-import { cashTotals,makeFields } from '../transactions/domain'
-import { backupFile,backupRows,canonical,parseBackup,previewImport,serializeBackup,workspacePaths } from './domain'
+import { cashTotals,csvText,makeFields } from '../transactions/domain'
+import { backupFile,backupRows,canonical,parseBackup,previewImport,serializeBackup,tripRows,workspacePaths } from './domain'
 import { dashboardMetrics } from '../overview/metrics'
 import { reportModel } from '../overview/report'
 import { tripSummary } from '../overview/tripInsights'
@@ -110,6 +110,41 @@ function balances({transactions,planning,workspace}:Backup){
  }
 }
 describe('data repository (mock SDK only)',()=>{
+ it('imports an exported CSV without mapping, keeps slip guards and does not duplicate cash on retry',async()=>{
+  const source=seedWorkspace('2026-12')
+  source.trips.items.push({id:'beach',name:'เที่ยว,ทะเล',startDate:'2026-12-01',archived:false})
+  const entries:Entry[]=[
+   {...entry(1),title:'=ชา, "เย็น"',note:"'=ก่อน\nหลัง",paymentMethodId:'bank',tripId:'beach',slipHash:'a'.repeat(64),slipTime:'09:45'},
+   {...entry(2),type:'income',categoryId:'extra',amountMinor:25123,paymentMethodId:'cash'},
+   {...entry(3),status:'pending',planningRelevant:true},
+   {...entry(4),type:'income',categoryId:'salary',status:'pending',planningRelevant:true},
+   {...entry(5),deletedAt:auditNew().createdAt},
+  ]
+  const rows=tripRows(csvText(entries,source))
+  expect(rows).toHaveLength(4)
+  const preview=await previewImport(rows,{},ws,[],asOf)
+  expect(preview.map(r=>r.issue)).toEqual([undefined,undefined,undefined,undefined])
+  expect(await importRows(uid,preview,ws,()=>{})).toBe(4)
+  const restored=await readBackup(uid)
+  expect(cashTotals(restored.transactions,asOf)).toEqual(cashTotals(entries,asOf))
+  expect(csvText(restored.transactions,restored.workspace)).toBe(csvText(entries,source))
+  expect(store.docs.get(path('slipReferences/'+'a'.repeat(64)))).toEqual({transactionId:entries[0].id})
+  expect(restored.workspace.trips.items).toEqual(source.trips.items)
+  const writes=store.writes
+  expect(await importRows(uid,preview,restored.workspace,()=>{})).toBe(0)
+  expect(store.writes).toBe(writes)
+ })
+ it('previews linked records only as references and never converts them to cash',async()=>{
+  seedSource()
+  const original=await readBackup('source')
+  const rows=tripRows(csvText(original.transactions,original.workspace))
+  const preview=await previewImport(rows,{},original.workspace,[],asOf)
+  for(const id of ['phone-origin','loan-origin','rent','later','payment','income','card']){
+   const row=preview.find(r=>r.id===id)
+   expect(row?.fields).toBeUndefined()
+   expect(row?.issue).toContain('JSON')
+  }
+ })
  it('round-trips every collection via a JSON file with identical financial results',async()=>{
   seedSource()
   const original=await readBackup('source')

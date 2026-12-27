@@ -19,7 +19,8 @@ import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
 import { compareTripsByStartDate,tripLabel } from '../settings/schema'
 import type { Workspace } from '../settings/schema'
-import { cashTotals, csvText, filterEntries, linked, monthsInRange, originated } from './domain'
+import { cashTotals, filterEntries, linked, monthsInRange, originated } from './domain'
+import { downloadTransactionsCsv } from '../data/files'
 import type { Entry, EntryFields, Filters } from './domain'
 import { loadMonth, loadTripEntries, saveMonthlyIncome, saveEntry, transactionsKey, tripTransactionsKey } from './repository'
 import type { EntryChange } from './repository'
@@ -80,6 +81,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [historyPrevious,setHistoryPrevious]=useState(false)
   const [shown,setShown]=useState(pageSize)
   const [notice,setNotice]=useState('')
+  const [csvError,setCsvError]=useState('')
   const [expandedRow,setExpandedRow]=useState<string|null>(null)
   const [tab,setTab]=useState<'all'|'due'|'debt'>(params.get('tab')==='due'?'due':params.get('tab')==='debt'?'debt':'all')
   const [dueMonth,setDueMonth]=useState(()=>{
@@ -230,9 +232,8 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   }
   function reset(){const next=defaults();setFilters(next);setRange(monthRange(current));setRangeMode('month');setRangeError('');setUseTripDateRange(false);pickDay('')}
   function download(){
-    const url=URL.createObjectURL(new Blob([csvText(visible,workspace)],{type:'text/csv;charset=utf-8'}))
     const scope=allDates?'trip-all-dates':filters.start+'_'+filters.end
-    const link=document.createElement('a');link.href=url;link.download='my-money-'+scope+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+    setCsvError(downloadTransactionsCsv(visible,workspace,scope))
   }
   const categoryType=specificTrip?'expense':filters.type
   const categoryOptions=workspace.categories.items.filter(c=>!categoryType||c.type===categoryType)
@@ -292,6 +293,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
         <section className="panel cash-card remaining"><div className="cash-label"><Wallet size={19}/>เงินสดสุทธิ</div><strong>{money(totals.cashIn-totals.cashOut)}</strong><p className="small muted">รวมเงินกู้ที่ได้รับ หากมี</p></section>
       </div>
       <section className="panel ledger-panel"><div className="panel-head"><div><h2>{calendar?(allDates?'ทั้งทริป':months.length>1?'รวมทั้งช่วง':'เงินสดรายวัน'):'รายการบันทึก'}</h2><p className="small muted" role="status">{visible.length} รายการ · ซื้อผ่านบัตร {money(totals.cardPurchases)}</p><p className="small muted">รอรับ {money(totals.pendingIncome)} · รอจ่าย {money(totals.pendingExpense)}</p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
+      {csvError&&<p role="alert" className="error-text">{csvError}</p>}
       <div className={day?'calendar-layout':undefined}>
       {day&&<CashCalendar days={days} selected={day} today={today} months={calendarMonths}
         start={allDates?undefined:filters.start} end={allDates?undefined:filters.end} select={pickDay}/>}

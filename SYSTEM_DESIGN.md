@@ -597,6 +597,10 @@ Idempotent default master/config after owner login, editable, no actual/demo tra
 
 ### 13.2 Import existing transactions
 
+- รายการรับจ่ายและรายงานส่งออกด้วยตัวเขียนเดียวกัน ชื่อ `my-money-transactions-<scope>.csv` ใช้ UTF-8 BOM, CRLF, วันที่ ค.ศ. YYYY-MM-DD, จำนวนเงินบาททศนิยมสองตำแหน่ง และ `format=my-money-transactions-v1` ทุกแถว คอลัมน์นิยามที่ `csvColumns` สลับลำดับได้ ชื่อที่ขึ้นต้นด้วยอักขระสูตรและอัญประกาศเดี่ยวได้รับการป้องกันและถอดคืนเฉพาะไฟล์รุ่นนี้ ขนาดสูงสุด 20 MiB ทั้งสองทาง
+- ตั้งค่า → จัดการข้อมูล → นำเข้า CSV ตรวจรุ่นจากหัวตาราง รองรับไฟล์ทริปเดิมแยกตามรูปแบบเดิม CSV รายงานเก่าที่ไม่มีรหัสรายการต้องส่งออกใหม่ ใช้ transactionId เดิมเพื่อตรวจรายการเดิม รวมรายการลบ ไม่แก้ไขรายการที่มีอยู่ รับรายรับและรายจ่ายทั่วไปทั้งสำเร็จและรอดำเนินการ ตรวจรหัสและชื่อหมวด หมวดย่อย วิธีชำระ และทริปที่ใช้งานได้เทียบกับปลายทาง สร้างทริปใหม่เฉพาะแถวที่เลือก ตรวจชื่อ/วัน/ยอด/ประเภทที่อาจซ้ำและ slipHash แล้วจองเลขอ้างอิงพร้อมเขียนรายการ ไม่ส่งออกรูปหรือเลขอ้างอิงสลิปดิบ ไฟล์มีข้อมูลส่วนตัวและค่าแฮช เก็บไว้ในที่ปลอดภัย
+- แถวบัตรเครดิต Pay Later งวดผ่อน เงินกู้ รายการเชื่อมแผน และรายรับแทนประมาณการเป็นข้อมูลอ้างอิงใน CSV หากต้องการคืนความสัมพันธ์ ประวัติการแก้ไข และข้อมูลทั้งระบบให้ใช้ JSON ตาม §13.3
+
 Use a private UTF-8 CSV of individual transactions. Inspect headers, date formats, Thai Buddhist years, currency, statuses, categories, cards and links before import. Review unknown values and check for duplicate transactions.
 
 MVP CSV converted from Excel acceptable; add one XLSX library only if necessary. Preview mapping/invalid/skipped/duplicates/totals, confirmation. Deterministic import key from stable source sheet/row identity + normalized values; exact reimport skip; ambiguous match review. Query keys in chunks; bounded batches ~100–200, partial failure report/idempotent retry. No auto-create plans from names. Backup first

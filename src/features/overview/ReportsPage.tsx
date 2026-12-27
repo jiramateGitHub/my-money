@@ -7,7 +7,8 @@ import { money } from '../../lib/money'
 import { dataError } from '../../lib/errors'
 import { queryClient } from '../../lib/queryClient'
 import { DatePicker } from '../../components/DatePicker'
-import { cashTotals,csvText,monthsInRange,sortEntries } from '../transactions/domain'
+import { cashTotals,monthsInRange,sortEntries } from '../transactions/domain'
+import { downloadTransactionsCsv } from '../data/files'
 import { tripTransactionsScope } from '../transactions/repository'
 import { buildOccurrences } from '../planning/domain'
 import type { Workspace } from '../settings/schema'
@@ -23,6 +24,7 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  const [draft,setDraft]=useState(period)
  const [custom,setCustom]=useState(false)
  const [issue,setIssue]=useState('')
+ const [csvError,setCsvError]=useState('')
  const months=useMemo(()=>monthsInRange(period.start,period.end),[period])
  const data=useFinancialData(uid,months)
  const tripScope=tripTransactionsScope(uid)
@@ -43,13 +45,14 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  function apply(){try{if(monthsInRange(draft.start,draft.end).length>12)throw Error('เลือกช่วงไม่เกิน 12 เดือนต่อครั้ง');setPeriod({...draft});setIssue('')}catch(e){setIssue(dataError(e))}}
  const filtered=data.entries.filter(e=>!e.deletedAt&&e.date>=period.start&&e.date<=period.end)
  const monthly=months.map(month=>({month,...cashTotals(filtered.filter(e=>e.month===month),today)}))
- function download(){const url=URL.createObjectURL(new Blob([csvText(sortEntries(filtered),workspace)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='my-money-report-'+period.start+'_'+period.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ function download(){setCsvError(downloadTransactionsCsv(sortEntries(filtered),workspace,period.start+'_'+period.end))}
  const cat=(id:string)=>workspace.categories.items.find(c=>c.id===id)
  const groups=(values:Map<string,number>)=>[...values.entries()].sort((a,b)=>b[1]-a[1]).map(([id,amount])=>({id,amount,name:cat(id)?.name??id,icon:cat(id)?.icon??'📦',color:cat(id)?.color??'var(--primary)'}))
  const categories=model?groups(model.categories):[]
  const last=monthly.at(-1),prior=monthly.at(-2)
  return <>
  <header className="page-heading section-banner reports-heading"><div><h1>รายงานการเงิน</h1><p>กระแสเงินสด ค่าใช้จ่าย และยอดชำระตามแผน</p></div><button className="button" disabled={!model||!filtered.length||data.fetching} onClick={download}><Download size={17}/>CSV</button></header>
+ {csvError&&<p role="alert" className="error-text">{csvError}</p>}
  <div className="report-switch" role="group" aria-label="เลือกรายงาน">{['ค่าใช้จ่าย','กระแสเงินสด','ทริป','หนี้และบัตร'].map(name=><button type="button" key={name} aria-pressed={view===name} onClick={()=>setView(name)}>{name}</button>)}</div>
  <section className="panel ledger-filter-panel report-period-panel"><div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>choose(shiftMonth(period.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={period.start.slice(0,7)} onChange={choose}/><button className="icon-button" aria-label="เดือนถัดไป" onClick={()=>choose(shiftMonth(period.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><PeriodPresets current={current} selected={period.start.slice(0,7)} custom={custom} onMonth={choose} onCustom={()=>setCustom(true)}/></div>
  {custom&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={draft.start} onChange={start=>setDraft(old=>({...old,start}))}/><DatePicker label="ถึง" value={draft.end} onChange={end=>setDraft(old=>({...old,end}))}/><button className="button primary" onClick={apply}>ใช้ช่วงนี้</button>{issue&&<p className="error-text" role="alert">{issue}</p>}</div>}

@@ -3,6 +3,7 @@ import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import TransactionsPage from '../src/features/transactions/TransactionsPage'
+import DataPanel from '../src/features/data/DataPanel'
 import PlanningPage from '../src/features/planning/PlanningPage'
 import DashboardPage from '../src/features/overview/DashboardPage'
 import ReportsPage from '../src/features/overview/ReportsPage'
@@ -51,7 +52,8 @@ const historyData={
   statements:[{...auditNew(),id:'card:'+month,cardId:'card',billingMonth:month,dueDate:today,purchasesMinor:60000,feesMinor:0,openingBalanceMinor:0,covered:[],carriedFrom:[],note:'',minimumMinor:null,plannedPaymentMinor:null}]
 }
 const calendar=location.search.includes('view=calendar')
-if(calendar){
+const csvReports=location.search.includes('view=csv-reports')
+if(calendar||csvReports){
   const base={...historyData.entries[0],occurrenceId:null}
   client.setQueryData(['uid','test','transactions',month],[
     historyData.entries[0],
@@ -79,7 +81,8 @@ function Harness(){
     {drill&&<Routes><Route path="/planning" element={<PlanningPage uid="test" workspace={workspace}/>}/><Route path="/transactions" element={<TransactionsPage uid="test" workspace={workspace}/>}/></Routes>}
     {view==='planning'&&<PlanningPage uid="test" workspace={workspace}/>}
     {view==='dashboard'&&<DashboardPage uid="test" workspace={workspace}/>}
-    {view==='reports'&&<ReportsPage uid="test" workspace={workspace}/>}
+    {(view==='reports'||csvReports)&&<ReportsPage uid="test" workspace={workspace}/>}
+    {view==='csv-import'&&<DataPanel uid="test" workspace={workspace}/>}
     {view==='expense'&&<EntryEditor workspace={workspace} history={[]} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice('ปิดฟอร์ม')} save={async()=>{setNotice('บันทึกรายจ่ายจำลอง')}} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}
     {view==='paylater'&&<PayLaterEditor workspace={workspace} data={planning} methodId="spay" onClose={()=>setNotice('ปิด Pay Later')} save={async(_id,rows)=>{setNotice('บันทึก '+rows.length+' เดือน')}}/>}
     {view==='history'&&<UpcomingPanel uid="test" workspace={workspace} data={historyData} events={buildOccurrences(historyData,workspace,today)} month={month} onMonth={()=>{}} save={async cmd=>{if(cmd.kind==='statement')setNotice(cmd.remove?'ลบบิลจำลอง':'แก้บิลจำลอง')}} busy={false}/>}

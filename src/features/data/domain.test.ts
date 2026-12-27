@@ -1,7 +1,7 @@
 import { describe,it,expect } from 'vitest'
 import { Timestamp } from 'firebase/firestore'
 import { seedWorkspace } from '../settings/schema'
-import { makeFields } from '../transactions/domain'
+import { csvText,makeFields } from '../transactions/domain'
 import type { Entry } from '../transactions/domain'
 import { auditNew,emptyPlanning } from '../planning/domain'
 import { parseCsv,tripRows,previewImport,parseBackup,serializeBackup,canonical,backupRows,validateBackup,suggestedMapping } from './domain'
@@ -23,6 +23,40 @@ describe('private Excel CSV import',()=>{
  it('requires explicit mapping and accepts known pending',async()=>{expect((await previewImport([source],{},ws,[],today))[0].fields).toBeUndefined();const r=await previewImport([{...source,status:'ยังไม่จ่าย',date:'2027-01-01'}],{'อาหาร':'food'},ws,[],today);expect(r[0].fields?.planningRelevant).toBe(true)})
  it('skips source reimport even if deleted or changed',async()=>{const [r]=await previewImport([source],{'อาหาร':'food'},ws,[],today);const e=row(r.id,{...r.fields,deletedAt:Timestamp.now(),planningRelevant:false});expect((await previewImport([{...source,amount:'2'}],{'อาหาร':'food'},ws,[e],today))[0].fields).toBeUndefined()})
  it('skips ambiguous matching and duplicate rows',async()=>{const e=row('other',{date:today,title:source.title,amountMinor:125050});expect((await previewImport([source],{'อาหาร':'food'},ws,[e],today))[0].fields).toBeUndefined();const r=await previewImport([source,{...source,row:10,sourceId:'test-2'}],{'อาหาร':'food'},ws,[],today);expect(r.filter(r=>r.fields)).toHaveLength(1)})
+})
+describe('My Money transactions CSV v1',()=>{
+ const csv=csvText([row()],ws)
+ it('requires version, complete headers and complete rows',()=>{
+  expect(()=>tripRows(csv.replace('transactions-v1','transactions-v2'))).toThrow('เวอร์ชัน')
+  expect(()=>tripRows(csv.replace('"transactionId",',''))).toThrow('หัวตาราง')
+  expect(()=>tripRows(csv.replace('"transactionId"','"categoryId"'))).toThrow('หัวตาราง')
+  expect(()=>tripRows(csv+',')).toThrow('คอลัมน์')
+ })
+ it('rejects conflicts, deleted IDs, identical duplicates, duplicate hashes and ambiguous matches',async()=>{
+  const current=row('one',{slipHash:'c'.repeat(64)})
+  const check=async (entries:Entry[],known:Entry[])=>previewImport(tripRows(csvText(entries,ws)),{},ws,known,today)
+  const [same]=await check([current],[current])
+  expect(same.alreadyPresent).toBe(true)
+  const [changed]=await check([current],[{...current,amountMinor:999}])
+  expect(changed.issue).toContain('ไม่เขียนทับ')
+  const [deleted]=await check([current],[{...current,deletedAt:Timestamp.now()}])
+  expect(deleted.issue).toContain('ลบ')
+  const [slip]=await check([current],[{...current,id:'other',title:'different'}])
+  expect(slip.issue).toContain('สลิปซ้ำ')
+  expect((await check([current,current],[])).every(r=>!r.fields)).toBe(true)
+  expect((await check([current],[row('other')]))[0].fields).toBeUndefined()
+ })
+ it('preserves exact cents, formula-like text and subcategories, fails closed on edited metadata',async()=>{
+  const data=seedWorkspace('2026-12')
+  data.categories.items.find(c=>c.id==='food')!.children.push({id:'tea',name:'ชา',archived:false,sortOrder:0})
+  const original=row('tea',{title:'@ชา',subcategoryId:'tea',note:"'หมายเหตุ",amountMinor:1234567})
+  const text=csvText([original],data)
+  const preview=async(s:string)=>(await previewImport(tripRows(s),{},data,[],today))[0]
+  expect((await preview(text)).fields).toMatchObject({title:'@ชา',subcategoryId:'tea',note:"'หมายเหตุ",amountMinor:1234567})
+  for(const invalid of [text.replace('12345.67','12345.678'),text.replace('"ชา"','"อื่น"'),text.replace('"food"','"home"'),text.replace('"รายจ่าย"','"รายรับ"'),text.replace('2026-12-09','2027-01-01')]){
+   expect((await preview(invalid)).fields).toBeUndefined()
+  }
+ })
 })
 describe('backup / non-destructive restore',()=>{
  it('roundtrips Timestamp nanoseconds and deleted history',()=>{const b=backup([row('one',{createdAt:new Timestamp(123,456789123),deletedAt:Timestamp.now()})]);expect(canonical(parseBackup(serializeBackup(b)))).toBe(canonical(b))})

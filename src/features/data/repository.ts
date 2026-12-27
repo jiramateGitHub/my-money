@@ -1,5 +1,5 @@
 import { collection,doc,documentId,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,startAfter } from 'firebase/firestore'
-import type { QueryDocumentSnapshot } from 'firebase/firestore'
+import type { QueryDocumentSnapshot,Firestore,Transaction } from 'firebase/firestore'
 import { ownerDb } from '../../lib/firestore'
 import { measure } from '../../lib/queryMetrics'
 import { parseWorkspace,seedWorkspace,financeSchema } from '../settings/schema'
@@ -99,6 +99,14 @@ function restoreBatches(rows:DocumentRow[],source:Backup){
  if(batch.length)batches.push(batch)
  return batches
 }
+async function reserveSlips(tx:Transaction,db:Firestore,uid:string,slips:{id:string;hash:string}[]){
+ if(!slips.length)return
+ const guards=slips.map(s=>doc(db,root(uid,'slipReferences/'+s.hash)))
+ const reservations=await Promise.all(guards.map(ref=>tx.get(ref)))
+ measure('slip references',guards.length,guards.length)
+ if(reservations.some(s=>s.exists()))throw Error('เลขที่รายการนี้เคยบันทึกแล้ว รวมถึงรายการที่ลบไปแล้ว')
+ guards.forEach((ref,i)=>tx.set(ref,{transactionId:slips[i].id}))
+}
 export async function restoreBackup(uid:string,source:Backup,progress:(done:number,total:number)=>void){
  const current=await readBackup(uid),rows=restorePreview(source,current)
  const old=new Map(backupRows(current).map(r=>[r.path,r.value]))
@@ -113,12 +121,8 @@ export async function restoreBackup(uid:string,source:Backup,progress:(done:numb
     const r=batch[i],prior=old.get(r.path),snap=snaps[i]
     if(snap.exists()!==!!prior||snap.exists()&&!equal(comparable(r.path,snap.data()!),prior))throw Error('ข้อมูลเปลี่ยนระหว่างกู้คืน กรุณาตรวจและลองใหม่')
    }
-   const slips=batch.filter(r=>r.path.startsWith('transactions/')&&typeof r.value.slipHash==='string')
-   const guards=slips.map(r=>doc(db,root(uid,'slipReferences/'+r.value.slipHash)))
-   const reservations=await Promise.all(guards.map(ref=>tx.get(ref)))
-   measure('restore references',guards.length,guards.length)
-   if(reservations.some(s=>s.exists()))throw Error('เลขที่รายการนี้เคยบันทึกแล้ว รวมถึงรายการที่ลบไปแล้ว')
-   guards.forEach((ref,i)=>tx.set(ref,{transactionId:slips[i].path.split('/')[1]}))
+   await reserveSlips(tx,db,uid,batch.flatMap(r=>r.path.startsWith('transactions/')&&typeof r.value.slipHash==='string'?
+    [{id:r.path.split('/')[1],hash:r.value.slipHash}]:[]))
    batch.forEach((r,i)=>{
     const audit=source.configAudit?.[r.path]??current.configAudit?.[r.path]
     const month=r.path.startsWith('monthlyConfigs/')?{month:r.value.effectiveMonth}:{}
@@ -138,7 +142,7 @@ export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progre
  if(!equal(current.workspace,ws))throw Error('การตั้งค่าเปลี่ยน กรุณาเปิดตัวอย่างใหม่')
  const selected=rows.filter(r=>r.fields)
  const rechecked=await previewImport(selected.map(r=>r.source),Object.fromEntries(selected.map(r=>[r.source.category,r.fields!.categoryId])),ws,current.transactions)
- if(rechecked.some(r=>!r.fields&&!current.transactions.some(e=>e.id===r.id)))throw Error('พบรายการเปลี่ยนหรืออาจซ้ำ กรุณาเปิดตัวอย่างใหม่')
+ if(rechecked.some((r,i)=>r.id!==selected[i].id||(!r.alreadyPresent&&!equal(r.fields,selected[i].fields))))throw Error('พบรายการเปลี่ยนหรืออาจซ้ำ กรุณาเปิดตัวอย่างใหม่')
  const valid=rechecked.filter(r=>r.fields)
  withImportedTrips(ws,valid.map(r=>r.source))
  let trips=ws.trips
@@ -149,18 +153,21 @@ export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progre
   const written=await runTransaction(db,async tx=>{
    const refs=batch.map(r=>doc(db,root(uid,'transactions/'+r.id)))
    const category=await tx.get(doc(db,root(uid,workspacePaths.categories)))
+   const methods=await tx.get(doc(db,root(uid,workspacePaths.methods)))
    const tripRef=doc(db,root(uid,workspacePaths.trips))
    const tripSnapshot=await tx.get(tripRef)
    const snaps=await Promise.all(refs.map(r=>tx.get(r)))
-   measure('import',refs.length+2,refs.length+2)
-   if(tripSnapshot.data()?.revision!==trips.revision)throw Error('ข้อมูลทริปเปลี่ยน กรุณาตรวจอีกครั้ง')
-   const nextTrips=withImportedTrips({...ws,trips},batch.filter((_,j)=>!snaps[j].exists()).map(r=>r.source)).trips
-   const added=nextTrips.items.length!==trips.items.length
-   if(added)tx.update(tripRef,{...nextTrips,revision:trips.revision+1,updatedAt:serverTimestamp()})
+   measure('import',refs.length+3,refs.length+3)
+   if(snaps.some(s=>s.exists()))throw Error('มีรายการเพิ่มระหว่างนำเข้า กรุณาตรวจตัวอย่างใหม่')
+   if(methods.data()?.revision!==ws.methods.revision)throw Error('วิธีชำระเปลี่ยน กรุณาตรวจอีกครั้ง')
    if(category.data()?.revision!==ws.categories.revision)throw Error('หมวดหมู่เปลี่ยน กรุณาตรวจอีกครั้ง')
-   let n=0
-   batch.forEach((r,j)=>{if(snaps[j].exists())return;tx.set(refs[j],{...r.fields,schemaVersion:1,revision:1,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),deletedAt:null});n++})
-   return {n,trips:added?{...nextTrips,revision:trips.revision+1}:trips,added}
+   if(tripSnapshot.data()?.revision!==trips.revision)throw Error('ข้อมูลทริปเปลี่ยน กรุณาตรวจอีกครั้ง')
+   const nextTrips=withImportedTrips({...ws,trips},batch.map(r=>r.source)).trips
+   const added=nextTrips.items.length!==trips.items.length
+   await reserveSlips(tx,db,uid,batch.flatMap(r=>r.fields?.slipHash?[{id:r.id,hash:r.fields.slipHash}]:[]))
+   if(added)tx.update(tripRef,{...nextTrips,revision:trips.revision+1,updatedAt:serverTimestamp()})
+   batch.forEach((r,j)=>tx.set(refs[j],{...r.fields,schemaVersion:1,revision:1,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),deletedAt:null}))
+   return {n:batch.length,trips:added?{...nextTrips,revision:trips.revision+1}:trips,added}
   })
   trips=written.trips;done+=written.n;measure('import',0,0,written.n+Number(written.added));progress(i+batch.length,valid.length)
  }
