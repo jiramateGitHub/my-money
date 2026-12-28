@@ -660,6 +660,8 @@ Money parse/round/safe integer, dates/leap/clamp/cycle, cash semantics, pending 
 
 ### 14.4 Release gates
 
+On 2026-12-28, local checks through `8de7637` passed lint, TypeScript, 231 Vitest tests, 32 Chromium tests and a production build. The separate Firestore emulator run at `8d7393b` verified recovery and concurrent imports. A 20-way split refreshed 334 ledger documents in two requests with unchanged cash totals. These are emulator measurements. Hosted CI, Safari and physical touch testing remain unverified. See [handoff 010](handoff/2026-12-28_010_release-readiness.md) for scope and reproduction steps.
+
 Lint, typecheck, unit, build, E2E critical paths; no known critical financial/security issue. Record actual results/usage in this file at phase completion. Prototype tests don't substitute for React/Firebase tests
 
 ## 15. Deployment & Operations
