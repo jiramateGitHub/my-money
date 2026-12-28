@@ -1,3 +1,4 @@
+import { LoadingState } from '../../components/QueryState'
 import { lazy,Suspense,useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Editor } from '../../components/Editor'
@@ -183,7 +184,7 @@ export function SettingsPage({uid,accountEmail,data,refreshedAt,refresh,refreshi
           <button className="button wide" type="button" disabled={refreshing} onClick={()=>setEdit({kind:'finance'})}>แก้ไขประมาณการ</button>
         </section>
         <section className="panel"><div className="panel-head"><div className="section-heading"><span className="metric-icon"><Settings size={20}/></span><div><h2>การแสดงผล</h2><p className="small muted">ภาษาไทย · บาท (THB)</p></div></div><button className="icon-button" aria-label="แก้ไขการแสดงผล" onClick={()=>setEdit({kind:'preferences'})} disabled={refreshing}><Pencil size={17}/></button></div><div className="setting-line"><span><CalendarDays size={18}/>ช่วงคาดการณ์</span><strong>{data.preferences.forecastMonths} เดือน</strong></div></section>
-        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2>{accountEmail&&<p className="workspace-email">{accountEmail}</p>}<p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p></section><Suspense fallback={<section className="panel state-box">กำลังโหลดเครื่องมือจัดการข้อมูล…</section>}><DataPanel uid={uid} workspace={data}/></Suspense>
+        <section className="panel"><div className="section-heading"><span className="connection-dot"/><div><h2>ข้อมูลส่วนตัว</h2>{accountEmail&&<p className="workspace-email">{accountEmail}</p>}<p className="small muted">เชื่อมต่อ Firebase · บัญชีเจ้าของ</p></div></div><p className="small muted">อัปเดตล่าสุด {new Date(refreshedAt).toLocaleString('th-TH-u-ca-gregory',{timeZone:'Asia/Bangkok'})}</p></section><Suspense fallback={<LoadingState title="กำลังโหลดเครื่องมือจัดการข้อมูล…"/>}><DataPanel uid={uid} workspace={data}/></Suspense>
       </div>
     </div>
     {edit?.kind==='trip'&&<TripEditor value={edit.value} data={data} save={save} onClose={close}/>}

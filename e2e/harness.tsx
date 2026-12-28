@@ -57,6 +57,21 @@ const historyData={
   statements:[{...auditNew(),id:'card:'+month,cardId:'card',billingMonth:month,dueDate:today,purchasesMinor:60000,feesMinor:0,openingBalanceMinor:0,covered:[],carriedFrom:[],note:'',minimumMinor:null,plannedPaymentMinor:null}]
 }
 const calendar=location.search.includes('view=calendar')
+const state=new URLSearchParams(location.search).get('state')
+const planKey=['uid','test','planningInputs']
+if(state==='loading')client.removeQueries({queryKey:planKey})
+if(state==='empty'){
+  client.setQueryData(planKey,emptyPlanning())
+  client.setQueryData(['uid','test','scenarios'],[])
+}
+if(state==='invalid'){
+  const statement={...historyData.statements[0],covered:[{occurrenceId:'missing:1',amountMinor:100}]}
+  client.setQueryData(planKey,{...planning,statements:[statement]})
+}
+if(state==='offline'||state==='scenario-error'||state==='month-error'){
+  const queryKey=state==='offline'?planKey:state==='scenario-error'?['uid','test','scenarios']:['uid','test','transactions',month]
+  client.getQueryCache().find({queryKey})!.setState({status:'error',error:Object.assign(new Error('timeout'),{code:'deadline-exceeded'})})
+}
 const csvReports=location.search.includes('view=csv-reports')
 if(calendar||csvReports){
   const base={...historyData.entries[0],occurrenceId:null}

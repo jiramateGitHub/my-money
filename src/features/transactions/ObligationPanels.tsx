@@ -45,6 +45,7 @@ export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy
   const due=dueFor(events,month,today)
   const outstanding=due.filter(e=>e.cashRemaining>0).sort((a,b)=>Number(b.due<today)-Number(a.due<today)||a.due.localeCompare(b.due))
   const overdue=outstanding.filter(e=>e.due<today)
+  const upcoming=outstanding.filter(e=>e.due>=today)
   const income=[...events.values()].filter(e=>e.type==='income'&&!e.cancelled&&e.due.startsWith(month))
   const history=due.filter(e=>!e.cashRemaining&&e.payments.length&&!e.statement)
   const payableOverdue=overdue.filter(e=>e.kind!=='estimate')
@@ -70,7 +71,8 @@ export function UpcomingPanel({uid,workspace,data,events,month,onMonth,save,busy
     <section className="panel plan-period"><div><h2>รอชำระ</h2><p className="small muted">เรียงตามวันครบกำหนด และยกเกินกำหนดขึ้นก่อนในเดือนปัจจุบัน</p></div><DatePicker label="เดือน" mode="month" value={month} onChange={onMonth}/></section>
     <div className="ledger-summary"><section className="panel cash-card remaining"><div className="cash-label"><CalendarDays size={19}/>ยังต้องจ่าย</div><strong>{money(sumMinor(outstanding.map(e=>e.cashRemaining)))}</strong><p className="small muted">{outstanding.length} รายการ</p></section></div>
     {overdue.length>0&&<section className="panel"><div className="panel-head"><h2>เกินกำหนด</h2><button className="button primary compact" type="button" disabled={busy||!payableOverdue.length} onClick={()=>setDialog({type:'payOverdue',events:payableOverdue,estimateCount:overdue.length-payableOverdue.length})}>ชำระทั้งหมด</button></div>{overdue.map(row)}</section>}
-    <section className="panel">{outstanding.filter(e=>e.due>=today).map(row)}{!outstanding.length&&<div className="state-box"><Wallet/><p>ไม่มีรายการรอชำระในเดือนนี้</p></div>}</section>
+    {upcoming.length>0&&<section className="panel">{upcoming.map(row)}</section>}
+    {!outstanding.length&&<section className="panel state-box" role="status"><Wallet/><h3>ไม่มีรายการรอชำระในเดือนนี้</h3><p>เลือกเดือนอื่นเพื่อดูยอดที่ต้องชำระ</p></section>}
     {income.length>0&&<details className="panel"><summary>รายรับตามแผน ({income.length})</summary>{income.map(row)}</details>}
     {history.length>0&&<details className="panel"><summary>ชำระครบแล้ว ({history.length})</summary>{history.map(row)}</details>}
     {dialog?.type==='deleteStatement'&&<Editor title="ลบใบแจ้งยอด" description="งวดที่รวมและยอดยกมาจะกลับไปแสดงตามเดิม" onClose={close} saveLabel="ยืนยันลบ" onSave={()=>save({kind:'statement',statement:dialog.statement,remove:true})}><p>รอบ {monthLabel(dialog.statement.billingMonth)} · {money(statementTotal(dialog.statement))}</p></Editor>}

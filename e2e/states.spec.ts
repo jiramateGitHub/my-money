@@ -1,0 +1,37 @@
+import { expect,test } from '@playwright/test'
+
+test.use({viewport:{width:360,height:740}})
+
+test('debt and due tabs distinguish loading, invalid calculations and an empty month',async({page})=>{
+  const open=(state:string)=>page.goto('/e2e/harness.html?view=transactions&state='+state)
+  await open('loading')
+  await expect(page.getByRole('status')).toContainText('กำลังโหลดหนี้และผ่อน')
+  await open('invalid')
+  await expect(page.getByRole('alert')).toContainText('คำนวณยอดตามแผนไม่สำเร็จ')
+  await page.getByRole('tab',{name:'รอชำระ'}).click()
+  await expect(page.getByRole('alert')).toContainText('ใบแจ้งยอดอ้างถึงงวด')
+  await expect(page.getByText('ไม่มีรายการรอชำระในเดือนนี้')).toHaveCount(0)
+  await open('empty')
+  await page.getByRole('tab',{name:'รอชำระ'}).click()
+  await expect(page.getByText('ไม่มีรายการรอชำระในเดือนนี้')).toBeVisible()
+})
+
+test('failed reads explain recovery without showing stale totals as current',async({page})=>{
+  for(const [view,state] of [['dashboard','offline'],['reports','offline'],['transactions','offline'],['planning','month-error'],['planning','scenario-error']]){
+    await page.goto('/e2e/harness.html?view='+view+'&state='+state)
+    const alert=page.getByRole('alert')
+    await expect(alert).toContainText('กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')
+    await expect(alert.getByRole('button',{name:'ลองใหม่'})).toBeEnabled()
+    if(state==='scenario-error')await expect(page.locator('.fc-month').first()).toBeVisible()
+    if(state==='month-error')await expect(page.locator('.fc-month')).toHaveCount(0)
+    expect(await alert.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+})
+
+test('empty reports and scenarios suggest a next step',async({page})=>{
+  await page.goto('/e2e/harness.html?view=reports&state=empty')
+  await page.getByRole('button',{name:'กระแสเงินสด',exact:true}).click()
+  await expect(page.getByText(/ไม่มีรายการรับจ่ายในช่วงนี้/)).toBeVisible()
+  await page.goto('/e2e/harness.html?view=planning&state=empty')
+  await expect(page.getByText(/ยังไม่มีสถานการณ์ที่บันทึกไว้/)).toBeVisible()
+})

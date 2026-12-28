@@ -1,3 +1,4 @@
+import { LoadingState,LoadFailure } from '../../components/QueryState'
 import { CashCalendar, DaySummary, LedgerViewSwitch } from './CashCalendar'
 import { calendarMonth } from './calendar'
 import { SlipDialog } from '../slips/SlipDialog'
@@ -103,7 +104,12 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const convertId=params.get('convert')
   const scenarioQuery=useQuery({queryKey:scenariosKey(uid),queryFn:({signal})=>loadScenarios(uid,signal),enabled:!!convertId})
   const convertScenario=scenarioQuery.data?.find(item=>item.id===convertId)
-  const events=useMemo(()=>{try{return planning?buildOccurrences(planning,workspace,bangkokToday()):new Map()}catch{return new Map()}},[planning,workspace])
+  const {events,calculationError}=useMemo(()=>{
+    try{return {events:planning?buildOccurrences(planning,workspace,bangkokToday()):new Map(),calculationError:null}}
+    catch(error){return {events:new Map(),calculationError:error}}
+  },[planning,workspace])
+  const planError=planningQuery.error??calculationError
+  const needsPlan=tab!=='all'||paylaterOpen||convertScenario?.kind==='paylater'
   const requestedEditor=editing??(params.has('add')?{type:params.get('add')==='income'?'income':'expense'} as Editing:null)
   const closeEditor=()=>{setEditing(null);if(params.has('add')||params.has('entry'))setParams({}, {replace:true})}
   const openEditor=(type:Entry['type'],original?:Entry)=>{setNotice('');setEditing({type,original})}
@@ -251,11 +257,15 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     {slips&&<SlipDialog key={uid} uid={uid} workspace={workspace} history={history} events={[...events.values()]} save={save} pay={savePlanning} link={attachSlip} close={()=>setSlips(false)}/>}
     {tab==='all'&&workspace.trips.items.length>0&&<label className="checkline small"><input type="checkbox" checked={travel} onChange={e=>setTravel(e.target.checked)}/>โหมดเที่ยว · ใช้ทริปล่าสุดกับรายจ่ายใหม่ในหน้านี้ {travel&&workspace.trips.items.find(t=>t.id===lastExpenseTripId)?.name}</label>}
     {notice&&<p className="success-text" role="status">{notice}</p>}
-    {convertId&&(scenarioQuery.isError||scenarioQuery.isSuccess&&!convertScenario||convertScenario?.convertedId)&&<p role="alert" className="notice">สถานการณ์ไม่พร้อมใช้งานหรือถูกแปลงแล้ว <button className="button compact" onClick={closeEditor}>กลับไปรายการ</button></p>}
+    {convertId&&scenarioQuery.isError&&<LoadFailure title="โหลดสถานการณ์ไม่สำเร็จ" error={scenarioQuery.error} fetching={scenarioQuery.isFetching} retry={()=>void scenarioQuery.refetch()}/>}
+    {convertId&&(scenarioQuery.isSuccess&&!convertScenario||convertScenario?.convertedId)&&<p role="alert" className="notice">สถานการณ์ไม่พร้อมใช้งานหรือถูกแปลงแล้ว <button className="button compact" onClick={closeEditor}>กลับไปรายการ</button></p>}
     {convertId&&scenarioQuery.isPending&&<p className="notice" role="status">กำลังโหลดสถานการณ์…</p>}
     <div className="planning-tabs" role="tablist" aria-label="มุมมองรายการ">{([['all','รายการทั้งหมด'],['due','รอชำระ'],['debt','หนี้และผ่อน']] as const).map(([key,label])=><button type="button" key={key} role="tab" className={'plan-tab '+(tab===key?'active':'')} aria-selected={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
-    {tab==='due'&&(planningQuery.isPending?<section className="panel state-box" role="status">กำลังโหลดยอดรอชำระ…</section>:planningQuery.isError||!planning?<section className="panel state-box" role="alert"><p>{dataError(planningQuery.error)}</p></section>:<UpcomingPanel uid={uid} workspace={workspace} data={planning} events={events} month={dueMonth} onMonth={setDueMonth} save={savePlanning} busy={false}/>)}
-    {tab==='debt'&&(planningQuery.isPending?<section className="panel state-box" role="status">กำลังโหลดหนี้และผ่อน…</section>:planningQuery.isError||!planning?<section className="panel state-box" role="alert"><p>{dataError(planningQuery.error)}</p></section>:<DebtPanel workspace={workspace} data={planning} events={events} save={savePlanning}/>)}
+    {needsPlan&&planningQuery.isPending&&<LoadingState title={tab==='due'?'กำลังโหลดยอดรอชำระ…':'กำลังโหลดหนี้และผ่อน…'}/>}
+    {planError!=null&&<LoadFailure title={calculationError?'คำนวณยอดตามแผนไม่สำเร็จ':'โหลดข้อมูลแผนไม่สำเร็จ'} error={planError}
+      fetching={planningQuery.isFetching} retry={()=>void planningQuery.refetch()}/>}
+    {planning&&!planError&&tab==='due'&&<UpcomingPanel uid={uid} workspace={workspace} data={planning} events={events} month={dueMonth} onMonth={setDueMonth} save={savePlanning} busy={false}/>}
+    {planning&&!planError&&tab==='debt'&&<DebtPanel workspace={workspace} data={planning} events={events} save={savePlanning}/>}
     {tab==='all'&&<>
     <LedgerViewSwitch calendar={calendar} change={changeView}/>
     <section className="panel ledger-filter-panel transaction-filters" aria-label="ตัวกรองรายการ">
@@ -286,7 +296,11 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
       </div>
       {activeFilters.length>0&&<p className="filter-summary small">กำลังกรอง · {activeFilters.join(' · ')}</p>}
     </section>
-    {loading?<section className="panel state-box" role="status">{allDates?'กำลังโหลดรายการของทริป…':'กำลังโหลดรายการ '+selected.filter(q=>q.data!==undefined).length+'/'+months.length+' เดือน…'}</section>:problem?<section className="panel state-box" role="alert"><h2>โหลดรายการไม่สำเร็จ</h2><p>{!allDates&&errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':dataError(problem.error)}</p><button className="button" type="button" disabled={fetching} onClick={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}>ลองใหม่</button></section>:<>
+    {problem?<LoadFailure title="โหลดรายการไม่สำเร็จ" error={problem.error}
+      detail={!allDates&&errorCode(problem.error)==='failed-precondition'?'ยังไม่พร้อมโหลดรายการ กรุณาตรวจสอบ Firestore Index ใน Firebase Console (transactions: deletedAt, month, date) แล้วลองใหม่':undefined}
+      fetching={fetching} retry={()=>void Promise.all(selected.filter(q=>q.isError).map(q=>q.refetch()))}/>
+      :loading?<LoadingState title={allDates?'กำลังโหลดรายการของทริป…':'กำลังโหลดรายการรับจ่าย…'}
+        detail={allDates?undefined:'โหลดรายการแล้ว '+selected.filter(q=>q.data!==undefined).length+'/'+months.length+' เดือน'}/>:<>
       <div className="ledger-summary transaction-summary">
         <section className="panel cash-card income"><div className="cash-label"><ArrowDownLeft size={19}/>รายรับจริง</div><strong>{money(totals.actualEarned)}</strong><p className="small muted">ไม่รวมเงินกู้</p></section>
         <section className="panel cash-card expense"><div className="cash-label"><ArrowUpRight size={19}/>เงินออกจริง</div><strong>{money(totals.cashOut)}</strong><p className="small muted">ไม่รวมยอดซื้อผ่านบัตร</p></section>
@@ -342,7 +356,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     </>}
     </>}
     {activeEditor&&(!convertId||(convertScenario&&!convertScenario.convertedId&&convertScenario.kind!=='paylater'&&convertScenario.kind!=='recurring'&&convertScenario.kind!=='once'&&convertScenario.kind!=='settlement'))&&<EntryEditor key={(convertScenario?.id??activeEditor.original?.id??activeEditor.type)} workspace={workspace} history={history} original={activeEditor.original} type={convertScenario?.kind==='income'?'income':activeEditor.type} lastExpenseTripId={travel?lastExpenseTripId:null} planning={planning} convertScenario={convertScenario} onClose={closeEditor} save={save} saveMany={saveMany} saveOrigin={saveOrigin} savePayLater={savePayLater} historyLoading={historyLoading} historyMessage={historyMessage} loadHistory={()=>{setHistoryPrevious(true);const previous=byMonth.get(prior);if(previous?.isError)void previous.refetch()}}/>}
-    {(paylaterOpen||convertScenario?.kind==='paylater'&&!convertScenario.convertedId)&&planning&&<PayLaterEditor workspace={workspace} data={planning} methodId={String(convertScenario?.payload.methodId??params.get('provider')??'')} conversion={convertScenario?.kind==='paylater'?{billingMonth:String(convertScenario.payload.billingMonth??''),amountMinor:Number(convertScenario.payload.amountMinor??0),dueDate:String(convertScenario.payload.dueDate??'')}:undefined} onClose={closePayLater} save={savePayLater}/>}
+    {(paylaterOpen||convertScenario?.kind==='paylater'&&!convertScenario.convertedId)&&planning&&!planError&&<PayLaterEditor workspace={workspace} data={planning} methodId={String(convertScenario?.payload.methodId??params.get('provider')??'')} conversion={convertScenario?.kind==='paylater'?{billingMonth:String(convertScenario.payload.billingMonth??''),amountMinor:Number(convertScenario.payload.amountMinor??0),dueDate:String(convertScenario.payload.dueDate??'')}:undefined} onClose={closePayLater} save={savePayLater}/>}
     {convertScenario?.kind==='settlement'&&!convertScenario.convertedId&&<p className="notice">การปิดหนี้ก่อนกำหนดยังสร้างรายการจริงจากสถานการณ์นี้ไม่ได้ กรุณาชำระจากแท็บรอชำระหลังตรวจยอดกับผู้ให้กู้</p>}
     {convertScenario&&(convertScenario.kind==='recurring'||convertScenario.kind==='once')&&!convertScenario.convertedId&&<PlanEditor workspace={workspace} original={(convertScenario.kind==='once'?{...auditNew(),id:'plan-'+convertScenario.id,kind:'once',name:convertScenario.name,categoryId:String(convertScenario.payload.categoryId??'other'),subcategoryId:null,methodId:null,provider:'',note:'',status:'active',inactiveFrom:null,terms:{dueDate:String(convertScenario.payload.date??''),amountMinor:Number(convertScenario.payload.amountMinor??0),estimated:false}}:{...auditNew(),id:'plan-'+convertScenario.id,kind:'recurring',name:convertScenario.name,categoryId:String(convertScenario.payload.categoryId??'other'),subcategoryId:null,methodId:null,provider:'',note:'',status:'active',inactiveFrom:null,terms:{startDate:String(convertScenario.payload.date??''),endDate:null,intervalMonths:1,amountMinor:Number(convertScenario.payload.amountMinor??0),estimated:false}}) as Plan} onClose={()=>setParams({}, {replace:true})} save={async plan=>{await savePlanning({kind:'plan',plan},{id:convertScenario.id,revision:convertScenario.revision,convertedId:plan.id});await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}}/>}
     {deleting&&<Editor title="ลบรายการ" description="เมื่อลบแล้ว รายการนี้จะไม่รวมในยอดสรุป" onClose={()=>setDeleting(null)} onSave={()=>save({id:deleting.id,fields:deleting,original:deleting,remove:true})} saveLabel="ยืนยันลบ"><p>ลบ <strong>{deleting.title}</strong> จำนวน {money(deleting.amountMinor)} ใช่หรือไม่?{deleting.replacesIncome&&' เมื่อลบจะกลับไปใช้ยอดตามแผนของเดือนนี้'}</p></Editor>}
