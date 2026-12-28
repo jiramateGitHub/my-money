@@ -609,6 +609,9 @@ Trip-aware import (post-release): CSV fields `tripId`, `ชื่อทริป
 
 ### 13.3 Export & recovery
 
+- ก่อนเขียนจากหน้าจอยืนยัน เทียบข้อมูลปัจจุบันกับชุดที่ใช้แสดงตัวอย่างและดาวน์โหลดสำรอง โดยไม่เทียบเวลาส่งออกหรือลำดับเอกสาร หากต่างกันให้ตรวจใหม่ ตรวจข้อมูลหลักทั้ง 6 เอกสารในแต่ละธุรกรรมกู้คืน และตรวจรหัสปลายทางกับเลขอ้างอิงสลิปก่อนเขียนในชุดเดียวกัน CSV ที่ใช้เลขอ้างอิงสลิปซ้ำ หรือใช้รหัสรายการต้นทางเดียวกันใน CSV ทริปกับข้อมูลที่ขัดแย้งกัน จะข้ามทุกแถวที่ขัดแย้ง
+- เมื่อยืนยันผลไม่ได้ให้ตรวจไฟล์เดิมกับข้อมูลล่าสุดอีกครั้ง คงแถวที่ผู้ใช้ไม่เลือกไว้ และให้ดาวน์โหลดสำรองใหม่ก่อนยืนยัน การเขียนเป็นชุดไม่ได้ล็อกทุกอุปกรณ์ การตรวจรายการที่มีชื่อ วันที่ ประเภท และยอดเหมือนกันแต่ต่าง ID เป็นการตรวจ ณ เวลาอ่าน จึงควรหยุดใช้งานอุปกรณ์อื่นจนจบ
+
 - ตั้งค่า → จัดการข้อมูล แยก JSON ทั้งระบบกับ CSV รายการรับจ่าย ส่งออก CSV รายเดือนได้ที่นี่โดยอ่านเดือนที่เลือกเมื่อกดดาวน์โหลด ช่วงวันและทริปเลือกจากหน้ารายการรับจ่าย เก็บเฉพาะเวลาที่สั่งดาวน์โหลดสำรองล่าสุดใน localStorage แยกตามบัญชีบนเครื่องนี้ เวลาไม่ได้ยืนยันว่าไฟล์ถูกบันทึกลงเครื่องสำเร็จ
 - นำเข้าและกู้คืนผ่าน 3 ขั้น เลือกไฟล์ ตรวจรายการ ยืนยัน อ่านไฟล์ในเครื่องก่อน และอ่านข้อมูลปัจจุบันเมื่อกดตรวจเท่านั้น ตัวอย่าง CSV ค้นหาและกรองรายการที่เลือกหรือข้ามได้ แบ่งหน้า 15 แถว ผลรวมและการยืนยันครอบคลุมทุกหน้าที่เลือก ตัวอย่าง JSON นับเฉพาะเอกสารที่ต้องคืนและผลต่อเงินสดจากรายการที่จะเพิ่ม หากไม่มีการเปลี่ยนแปลงให้ปิดได้โดยไม่เขียนข้อมูล ต้องดาวน์โหลดสำรองปัจจุบันและติ๊กยืนยันก่อนเขียนเสมอ
 
@@ -621,6 +624,9 @@ CSV scoped complete data, UTF-8 BOM if useful for Thai Excel, quote fields and n
 ## 14. Testing & Quality Assurance
 
 ### 14.1 Lean strategy
+
+- `npm run test:emulator` runs the isolated data-management browser suite. Prerequisites are Java 21 (PATH or JAVA_HOME), Playwright Chromium and a local Firestore emulator JAR (set FIRESTORE_EMULATOR_JAR or place cloud-firestore-emulator-v1.22.0.jar in node_modules/.cache/money-emulator). The Windows runner also recognizes the portable Temurin 21.0.13.1+2 JRE in this cache. Runtime downloads and private data are not part of the repository.
+- This suite starts a fresh loopback-only demo-my-money Firestore process, uses a temporary copy of firestore.rules with two synthetic owner IDs, and supplies mock user tokens via connectFirestoreEmulator. The dedicated Vite server does not read .env, the browser blocks non-test origins, and the suite never deploys rules. It checks unauthenticated, unknown and cross-owner access, drives DataPanel JSON download and restore between two accounts, reloads and compares re-exported data except exportedAt, and compares calculated balances and plans. It also tests interruption after a committed batch, concurrent CSV imports with the same slip hash but different IDs, and replay of a CSV file through a second browser context. Authentication provider login, production rule deployment, network failures during a commit and production quotas are outside this test.
 
 Vitest financial pure functions; Playwright Chromium critical journeys + responsive; targeted Safari/mobile touch manual check before release. Firebase Emulator for auth/rules/repository integration; install Java/CLI when needed per emulator requirements. Synthetic data only; no production test writes except deliberate owner smoke with cleanup. No exhaustive snapshots/mock-every-component
 

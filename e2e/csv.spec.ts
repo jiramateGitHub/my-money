@@ -1,6 +1,37 @@
 import { test,expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
+test('interrupted CSV requires a fresh preview and backup and retains manual exclusions',async({page})=>{
+  await page.setViewportSize({width:360,height:740})
+  await page.goto('/e2e/harness.html?view=csv-import&interrupt=1')
+  await page.getByRole('button',{name:'นำเข้า CSV'}).click()
+  const dialog=page.getByRole('dialog')
+  const buffer=Buffer.from(['วันที่,รายการ,หมวดหมู่,สถานะ,จำนวนเงิน,transactionIds',
+    '2025-01-01,กาแฟ,อาหาร,จ่ายแล้ว,10.25,id1',
+    '2025-01-01,ชา,อาหาร,จ่ายแล้ว,20.50,id2',
+    '2025-01-01,ข้าว,อาหาร,จ่ายแล้ว,90.00,id3'].join('\n'))
+  await dialog.locator('input[type=file]').setInputFiles({name:'trip.csv',mimeType:'text/csv',buffer})
+  await dialog.getByRole('button',{name:'ตรวจตัวอย่างและรายการซ้ำ'}).click()
+  await dialog.getByRole('checkbox',{name:'นำเข้าแถว 4'}).uncheck()
+  async function confirm(){
+    await dialog.getByRole('button',{name:'ไปขั้นยืนยัน'}).click()
+    await expect(dialog.getByRole('checkbox')).toBeDisabled()
+    await dialog.getByRole('button',{name:'ดาวน์โหลดข้อมูลสำรองปัจจุบัน'}).click()
+    await dialog.getByRole('checkbox').check()
+    await dialog.getByRole('button',{name:'ยืนยันนำเข้า'}).click()
+  }
+  await confirm()
+  await expect(dialog.getByRole('alert')).toContainText('จำลองการเชื่อมต่อหลุด')
+  await expect(dialog.getByRole('button',{name:'ยืนยันนำเข้า'})).toHaveCount(0)
+  await dialog.getByRole('button',{name:'ตรวจตัวอย่างใหม่'}).click()
+  await expect(dialog).toContainText('เลือกนำเข้า 1 จาก 3 แถว')
+  await expect(dialog.getByRole('checkbox',{name:'นำเข้าแถว 4'})).not.toBeChecked()
+  await expect(dialog.locator('.data-impact')).toContainText('20.50')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await confirm()
+  await expect(page.getByText('บันทึกจำลอง 1')).toBeVisible()
+})
+
 test('transaction and report downloads open in the same CSV importer without conversion',async({page})=>{
   const files:Buffer[]=[]
   for(const view of ['calendar','csv-reports']){

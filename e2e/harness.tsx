@@ -3,6 +3,7 @@ import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import TransactionsPage from '../src/features/transactions/TransactionsPage'
+import type { Entry } from '../src/features/transactions/domain'
 import DataPanel from '../src/features/data/DataPanel'
 import PlanningPage from '../src/features/planning/PlanningPage'
 import DashboardPage from '../src/features/overview/DashboardPage'
@@ -66,6 +67,7 @@ const contract={...planning.plans[0],terms:{...planning.plans[0].terms,originTra
 function Harness(){
   const view=new URLSearchParams(location.search).get('view')??'expense'
   const [notice,setNotice]=useState('')
+  const [committed,setCommitted]=useState<Entry[]>([])
   const events=useMemo(()=>buildOccurrences(planning,workspace,today),[ ])
   return <main className="page-content">
     <p className="small muted">ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง</p>
@@ -83,9 +85,17 @@ function Harness(){
     {view==='dashboard'&&<DashboardPage uid="test" workspace={workspace}/>}
     {(view==='reports'||csvReports)&&<ReportsPage uid="test" workspace={workspace}/>}
     {view==='csv-import'&&<DataPanel uid="test" workspace={workspace} operations={{
-      readBackup:async()=>({format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,planning:emptyPlanning(),transactions:[]}),
+      readBackup:async()=>({format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,planning:emptyPlanning(),transactions:committed}),
       loadMonth:async()=>[historyData.entries[0]],
-      importRows:async(_,rows)=>{setNotice('บันทึกจำลอง '+rows.length);return rows.length},
+      importRows:async(_,rows)=>{
+        if(location.search.includes('interrupt=1')&&!committed.length){
+          const first=rows[0]
+          setCommitted([{...first.fields!,...auditNew(),id:first.id,deletedAt:null}])
+          throw Error('จำลองการเชื่อมต่อหลุด')
+        }
+        setNotice('บันทึกจำลอง '+rows.length)
+        return rows.length
+      },
       restoreBackup:async()=>{setNotice('กู้คืนจำลอง');return 1},
     }}/>}
     {view==='expense'&&<EntryEditor workspace={workspace} history={[]} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice('ปิดฟอร์ม')} save={async()=>{setNotice('บันทึกรายจ่ายจำลอง')}} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}

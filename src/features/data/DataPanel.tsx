@@ -37,6 +37,7 @@ function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:Dial
  const [changes,setChanges]=useState<DocumentRow[]>([])
  const [saved,setSaved]=useState(false)
  const [confirmed,setConfirmed]=useState(false)
+ const [needsReview,setNeedsReview]=useState(false)
  const [busy,setBusy]=useState(false)
  const [issue,setIssue]=useState('')
  const [progress,setProgress]=useState<{done:number;total:number}|null>(null)
@@ -57,6 +58,7 @@ function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:Dial
   setIssue('')
   setSaved(false)
   setConfirmed(false)
+  setNeedsReview(false)
   setProgress(null)
   setStep(next)
  }
@@ -65,6 +67,7 @@ function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:Dial
   go(0)
   setFileName(file.name)
   setRows([])
+  setExcluded(new Set())
   setSource(null)
   setMapping({})
   setBackup(null)
@@ -94,8 +97,11 @@ function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:Dial
    if(csv){
     const result=await previewImport(rows,mapping,current.workspace,current.transactions)
     sumMinor(result.map(r=>r.fields?.amountMinor??0))
+    if(preview.length){
+     const approved=new Set(selected.map(r=>r.source.row))
+     setExcluded(new Set(result.filter(r=>!approved.has(r.source.row)).map(r=>r.source.row)))
+    }
     setPreview(result)
-    setExcluded(new Set())
    }else if(source)setChanges(restorePreview(source,current))
    setBackup(current)
    go(1)
@@ -103,13 +109,15 @@ function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:Dial
   finally{setBusy(false)}
  }
  async function save(){
-  if(step!==2||busy||!backup||!saved||!confirmed||!count||(!csv&&!source))throw Error('กรุณาตรวจข้อมูล สำรอง และยืนยันก่อน')
+  if(step!==2||busy||needsReview||!backup||!saved||!confirmed||!count||(!csv&&!source))throw Error('กรุณาตรวจข้อมูล สำรอง และยืนยันก่อน')
   const update=(done:number,total:number)=>setProgress({done,total})
   try{
-   const n=csv?await operations.importRows(uid,selected,backup.workspace,update):await operations.restoreBackup(uid,source!,update)
+   const n=csv?await operations.importRows(uid,selected,backup.workspace,update,backup):await operations.restoreBackup(uid,source!,update,backup)
    onDone(action+'สำเร็จ '+n+(csv?' รายการ':' เอกสาร'))
   }catch(e){
    setConfirmed(false)
+   setSaved(false)
+   setNeedsReview(true)
    throw e
   }finally{await queryClient.invalidateQueries({queryKey:['uid',uid],refetchType:'active'})}
  }
@@ -121,16 +129,16 @@ function DataDialog({uid,workspace,mode,onClose,onDone,download,operations}:Dial
    return next
   })
  }
- const label=step===0?(busy?'กำลังตรวจ…':csv?'ตรวจตัวอย่างและรายการซ้ำ':'ตรวจข้อมูลกู้คืน'):
+ const label=needsReview?(busy?'กำลังตรวจ…':'ตรวจตัวอย่างใหม่'):step===0?(busy?'กำลังตรวจ…':csv?'ตรวจตัวอย่างและรายการซ้ำ':'ตรวจข้อมูลกู้คืน'):
   step===1?(count?'ไปขั้นยืนยัน ('+count+')':'เสร็จสิ้น'):'ยืนยัน'+action
  return <Editor title={csv?'นำเข้ารายการจาก CSV':'กู้คืนข้อมูลสำรอง'} onClose={()=>{if(!busy)onClose()}}
-   onBack={step?()=>go(step-1):undefined} onNext={step===0?prepare:step===1?(count?()=>go(2):onClose):undefined}
-   saveLabel={label} saveDisabled={busy||(step===0&&!canCheck)||(step===2&&(!saved||!confirmed||!count))} onSave={save}>
+   onBack={step&&!busy?()=>go(needsReview?0:step-1):undefined} onNext={step===0||needsReview?prepare:step===1?(count?()=>go(2):onClose):undefined}
+   saveLabel={label} saveDisabled={busy||(step===0&&!canCheck)||(step===2&&!needsReview&&(!saved||!confirmed||!count))} onSave={save}>
    <div className="data-flow data-stack">
     <ol className="data-stages" ref={heading} tabIndex={-1} aria-label="ขั้นตอน">
      {stages.map((name,i)=><li key={name} aria-current={i===step?'step':undefined}><span>{i<step?<Check size={15}/>:i+1}</span>{name}</li>)}
     </ol>
-    {step===0?<div className="data-stack">
+    {needsReview?<p className="data-hint">ยังยืนยันผลไม่ได้ บางรายการอาจบันทึกแล้ว ตรวจไฟล์เดิมกับข้อมูลล่าสุดก่อนทำต่อ ระบบจะข้ามรายการที่มีอยู่แล้ว</p>:step===0?<div className="data-stack">
      <p>{csv?'เลือก CSV จากรายการรับจ่าย รายงาน หรือไฟล์ทริปแบบเดิม':'เลือกไฟล์สำรอง My Money สำหรับพื้นที่ใหม่หรือกู้ต่อจากไฟล์เดิม'}</p>
      <input hidden type="file" ref={input} accept={csv?'.csv,text/csv':'.json,application/json'} onChange={e=>{
       const file=e.target.files?.[0]

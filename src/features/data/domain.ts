@@ -222,17 +222,24 @@ export async function previewImport(rows:SourceRow[],mapping:Record<string,strin
  const importWorkspace=withImportedTrips(ws,rows)
  const known=new Map(existing.map(e=>[e.id,e])),seen=new Set<string>(),matches=new Map<string,(string|null)[]>()
  const hashes=new Set(existing.flatMap(e=>e.slipHash?[e.slipHash]:[]))
- const ids=new Set<string>(),duplicates=new Set<string>()
- for(const r of rows)if(r.standard){
-  if(ids.has(r.sourceId))duplicates.add(r.sourceId)
-  ids.add(r.sourceId)
+ const ids=new Map<string,SourceRow>(),duplicates=new Set<string>(),fileHashes=new Set<string>()
+ for(const r of rows){
+  const first=ids.get(r.sourceId)
+  // Identical legacy rows are collapsed below. Conflicting rows have no safe first winner.
+  if(first&&(r.standard||canonical({...first,row:r.row})!==canonical(r)))duplicates.add(r.sourceId)
+  ids.set(r.sourceId,r)
+  const hash=r.standard?.slipHash
+  if(hash){
+   if(fileHashes.has(hash))hashes.add(hash)
+   fileHashes.add(hash)
+  }
  }
  for(const e of existing){const key=fingerprint(e);matches.set(key,[...(matches.get(key)??[]),e.importKey])}
  return Promise.all(rows.map(async (source):Promise<ImportRow>=>{
   try{
+   if(duplicates.has(source.sourceId))return {source,id:source.sourceId,issue:'รหัสรายการซ้ำในไฟล์'}
    if(source.standard){
     const id=source.sourceId,old=known.get(id)
-    if(duplicates.has(id))return {source,id,issue:'รหัสรายการซ้ำในไฟล์'}
     if(old?.deletedAt)return {source,id,issue:'รายการนี้เคยถูกลบแล้ว'}
     const fields=standardFields(source,source.standard,importWorkspace,today)
     if(old){

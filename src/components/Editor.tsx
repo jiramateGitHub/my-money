@@ -35,7 +35,7 @@ export function Editor({title,description,children,onClose,onSave,summary,saveLa
       <div className="editor-body"><fieldset disabled={busy}>{children}</fieldset>{error&&<p ref={errorRef} tabIndex={-1} className="error-text" role="alert">{error}</p>}</div>
       <footer className="editor-footer">{summary}
         <button type="button" className="button" onClick={onBack?()=>{setError('');onBack()}:onClose} disabled={busy}>{onBack?'ย้อนกลับ':'ยกเลิก'}</button>
-        {onNext?<button className="button primary" type="button" onClick={onNext} disabled={saveDisabled}>{saveLabel}</button>:
+        {onNext?<button className="button primary" type="button" onClick={()=>{setError('');onNext()}} disabled={busy||saveDisabled}>{saveLabel}</button>:
           <button className="button primary" type="submit" aria-busy={busy} disabled={busy||saveDisabled}>{busy?'กำลังบันทึก…':saveLabel}</button>}
       </footer>
     </form>

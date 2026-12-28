@@ -55,6 +55,15 @@ export async function readBackup(uid:string):Promise<Backup>{
  return b
 }
 const equal=(a:unknown,b:unknown)=>canonical(a)===canonical(b)
+// Compare document contents, not export time or query order. The user backed up this exact preview.
+function assertReviewed(current:Backup,reviewed?:Backup){
+ if(!reviewed)return
+ const expected=new Map(backupRows(reviewed).map(r=>[r.path,r.value]))
+ const actual=backupRows(current)
+ if(expected.size!==actual.length||!equal(reviewed.configAudit,current.configAudit)||
+    actual.some(r=>!equal(r.value,expected.get(r.path))))
+  throw Error('ข้อมูลเปลี่ยนหลังเปิดตัวอย่าง กรุณาตรวจรายการและสำรองข้อมูลล่าสุดอีกครั้ง')
+}
 export function restorePreview(source:Backup,current:Backup){
  validateBackup(source)
  const defaultWorkspace=seedWorkspace(current.workspace.finance.effectiveMonth)
@@ -107,26 +116,36 @@ async function reserveSlips(tx:Transaction,db:Firestore,uid:string,slips:{id:str
  if(reservations.some(s=>s.exists()))throw Error('เลขที่รายการนี้เคยบันทึกแล้ว รวมถึงรายการที่ลบไปแล้ว')
  guards.forEach((ref,i)=>tx.set(ref,{transactionId:slips[i].id}))
 }
-export async function restoreBackup(uid:string,source:Backup,progress:(done:number,total:number)=>void){
- const current=await readBackup(uid),rows=restorePreview(source,current)
+export async function restoreBackup(uid:string,source:Backup,progress:(done:number,total:number)=>void,reviewed?:Backup){
+ const current=await readBackup(uid)
+ assertReviewed(current,reviewed)
+ const rows=restorePreview(source,current)
  const old=new Map(backupRows(current).map(r=>[r.path,r.value]))
  const db=ownerDb(uid)
  const batches=restoreBatches(rows,source)
+ const keys=Object.keys(workspacePaths) as WorkspaceKey[]
  let done=0
  for(const batch of batches){
   await runTransaction(db,async tx=>{
-   const refs=batch.map(r=>doc(db,root(uid,r.path))),snaps=await Promise.all(refs.map(r=>tx.get(r)))
-   measure('restore',refs.length,refs.length)
+   // Masters are written together first. Data batches depend on all six, even unchanged ones.
+   const expected=done===0?current.workspace:source.workspace
+   const paths=[...new Set([...Object.values(workspacePaths),...batch.map(r=>r.path)])]
+   const snaps=new Map(await Promise.all(paths.map(async path=>[path,await tx.get(doc(db,root(uid,path)))] as const)))
+   measure('restore',paths.length,paths.length)
+   for(const key of keys){
+    const path=workspacePaths[key],value=snaps.get(path)?.data()
+    if(!value||!equal(comparable(path,value),expected[key]))throw Error('การตั้งค่าเปลี่ยนระหว่างกู้คืน กรุณาตรวจตัวอย่างใหม่')
+   }
    for(let i=0;i<batch.length;i++){
-    const r=batch[i],prior=old.get(r.path),snap=snaps[i]
+    const r=batch[i],prior=old.get(r.path),snap=snaps.get(r.path)!
     if(snap.exists()!==!!prior||snap.exists()&&!equal(comparable(r.path,snap.data()!),prior))throw Error('ข้อมูลเปลี่ยนระหว่างกู้คืน กรุณาตรวจและลองใหม่')
    }
    await reserveSlips(tx,db,uid,batch.flatMap(r=>r.path.startsWith('transactions/')&&typeof r.value.slipHash==='string'?
     [{id:r.path.split('/')[1],hash:r.value.slipHash}]:[]))
-   batch.forEach((r,i)=>{
+   batch.forEach(r=>{
     const audit=source.configAudit?.[r.path]??current.configAudit?.[r.path]
     const month=r.path.startsWith('monthlyConfigs/')?{month:r.value.effectiveMonth}:{}
-    tx.set(refs[i],{...r.value,...month,...audit})
+    tx.set(doc(db,root(uid,r.path)),{...r.value,...month,...audit})
    })
   })
   done+=batch.length;measure('restore',0,0,batch.length);progress(done,rows.length)
@@ -137,8 +156,9 @@ export async function restoreBackup(uid:string,source:Backup,progress:(done:numb
  }
  return done
 }
-export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progress:(done:number,total:number)=>void){
+export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progress:(done:number,total:number)=>void,reviewed?:Backup){
  const current=await readBackup(uid)
+ assertReviewed(current,reviewed)
  if(!equal(current.workspace,ws))throw Error('การตั้งค่าเปลี่ยน กรุณาเปิดตัวอย่างใหม่')
  const selected=rows.filter(r=>r.fields)
  const rechecked=await previewImport(selected.map(r=>r.source),Object.fromEntries(selected.map(r=>[r.source.category,r.fields!.categoryId])),ws,current.transactions)

@@ -1,16 +1,14 @@
 import { beforeEach,describe,it,expect,vi } from 'vitest'
 import { seedWorkspace } from '../settings/schema'
-import { auditNew,buildOccurrences,emptyPlanning,forecastPreview,makeSchedule } from '../planning/domain'
-import { cashTotals,csvText,makeFields } from '../transactions/domain'
+import { auditNew,emptyPlanning } from '../planning/domain'
+import { cashTotals,csvText } from '../transactions/domain'
 import { backupFile,backupRows,canonical,parseBackup,previewImport,serializeBackup,tripRows,workspacePaths } from './domain'
-import { dashboardMetrics } from '../overview/metrics'
-import { reportModel } from '../overview/report'
-import { tripSummary } from '../overview/tripInsights'
-import { calendarMonth } from '../transactions/calendar'
+import { asOf,balances,entry,seedDocuments } from './backupFixture'
 import type { Backup,SourceRow } from './domain'
 import { readBackup,importRows,restoreBackup } from './repository'
 import type { Entry } from '../transactions/domain'
-const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),writes:0,attempt:0,fail:0,maxBatch:0}))
+const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),writes:0,attempt:0,fail:0,maxBatch:0,
+ beforeAttempt:null as null|((attempt:number)=>void),lostAck:0}))
 vi.mock('../../lib/firestore',()=>({ownerDb:()=>({})}))
 vi.mock('firebase/firestore',async importOriginal=>{
  const actual=await importOriginal<typeof import('firebase/firestore')>()
@@ -31,84 +29,110 @@ vi.mock('firebase/firestore',async importOriginal=>{
  runTransaction:async(_db:unknown,callback:(tx:unknown)=>Promise<unknown>)=>{
    const writes:(()=>void)[]=[]
    store.attempt++
+   store.beforeAttempt?.(store.attempt)
    const result=await callback({get:async(ref:Ref)=>{if(writes.length)throw Error('reads before writes');return snap(ref.path)},set:(ref:Ref,value:Record<string,unknown>)=>writes.push(()=>{store.docs.set(ref.path,value);store.writes++}),update:(ref:Ref,value:Record<string,unknown>)=>writes.push(()=>{store.docs.set(ref.path,{...store.docs.get(ref.path),...value});store.writes++})})
    if(store.fail===store.attempt)throw Error('simulated batch failure')
-   store.maxBatch=Math.max(store.maxBatch,writes.length);writes.forEach(w=>w());return result
+   store.maxBatch=Math.max(store.maxBatch,writes.length);writes.forEach(w=>w())
+   if(store.lostAck===store.attempt)throw Error('simulated lost acknowledgement')
+   return result
  }}
 })
 const ws=seedWorkspace('2026-12'),uid='test-owner',root='users/'+uid
 function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup',schemaVersion:1,exportedAt:'2026-12-10T00:00:00.000Z',workspace:ws,planning:{...emptyPlanning(),financeHistory:[],paylaterBills:[]},transactions,scenarios:[]}}
 const path=(p:string)=>root+(p?'/'+p:'')
-function entry(i:number):Entry{return {...auditNew(),...makeFields({type:'expense',title:'QA_TEST '+i,date:'2026-12-01',amountMinor:100+i,categoryId:'food',subcategoryId:null,paymentMethodId:null,status:'settled',treatment:'ordinary',note:''},ws,undefined,'2026-12-10'),id:'qa-'+String(i).padStart(4,'0'),deletedAt:null}}
-beforeEach(()=>{store.docs.clear();store.writes=0;store.attempt=0;store.fail=0;store.maxBatch=0;for(const r of backupRows(backup()))store.docs.set(path(r.path),r.value)})
+beforeEach(()=>{
+ store.docs.clear()
+ Object.assign(store,{writes:0,attempt:0,fail:0,maxBatch:0,beforeAttempt:null,lostAck:0})
+ for(const r of backupRows(backup()))store.docs.set(path(r.path),r.value)
+})
 
 // Populate the mock independently of backupRows so omissions in the writer are observable.
-const asOf='2026-12-10'
 function seedSource(){
- const put=(key:string,value:object)=>store.docs.set('users/source'+(key?'/'+key:''),{...value})
- const audit=auditNew(),date='2026-12-01'
- const times={createdAt:audit.createdAt,updatedAt:audit.updatedAt}
- put('',{...ws.profile,...times,displayName:'QA'})
- put('configs/preferences',{...ws.preferences,forecastMonths:6})
- put('configs/finance',{...ws.finance,openingCashMinor:50000,salaryMinor:900000,livingMinor:30000,categoryBudgets:{food:10000},additions:[{id:'gift',name:'Gift',date,amountMinor:111,categoryId:'extra'}]})
- put('monthlyConfigs/2026-11',{...ws.finance,...times,effectiveMonth:'2026-11',month:'2026-11',salaryMinor:800000})
- put('masters/trips',{...ws.trips,items:[{id:'trip',name:'Trip',startDate:date,archived:true}]})
- put('masters/categories',{...ws.categories,items:ws.categories.items.map(c=>c.id==='food'?{...c,children:[{id:'tea',name:'Tea',archived:false,sortOrder:0}]}:c)})
- const method={provider:'QA',color:'#123456',archived:false,sortOrder:3}
- put('masters/paymentMethods',{...ws.methods,items:[...ws.methods.items,
-  {...method,id:'cc',name:'Card',kind:'credit',card:{limitMinor:1000000,cutDay:3,payDay:15}},
-  {...method,id:'pl',name:'Later',kind:'paylater',paylater:{dueDay:12}}]})
- const plan={...audit,name:'QA',categoryId:'shopping',subcategoryId:null,provider:'QA',methodId:null,note:'',status:'active',inactiveFrom:null}
- put('plans/rent',{...plan,kind:'recurring',terms:{startDate:date,endDate:null,intervalMonths:1,amountMinor:1000,estimated:false}})
- put('plans/once',{...plan,kind:'once',terms:{dueDate:date,amountMinor:500,estimated:true}})
- put('adjustments/once',{...audit,occurrenceId:'once',ownerId:'once',originalDueDate:date,originalAmountMinor:500,amountMinor:600,rescheduledDate:'2026-12-13',cancelled:false,finalized:true})
- for(const id of ['phone','loan']){
-  const terms=makeSchedule({mode:'zero',amount:12000,principal:null,down:0,count:3,first:date,rateScaled:0,ratePeriod:'year',fee:0,prior:0,debtType:id==='phone'?'installment':'cashAdvance'},asOf)
-  put('plans/'+id,{...plan,methodId:'cc',kind:'installment',terms:{...terms,originTransactionId:id+'-origin'}})
- }
- const bill={...audit,cardId:'cc',billingMonth:'2026-12',dueDate:'2026-12-15',purchasesMinor:2000,feesMinor:100,openingBalanceMinor:0,carriedFrom:[],minimumMinor:null,plannedPaymentMinor:null,covered:[{occurrenceId:'phone:1',amountMinor:4000}],note:''}
- put('statements/cc:2026-12',bill)
- put('statements/cc:2027-01',{...bill,billingMonth:'2027-01',dueDate:'2027-01-15',purchasesMinor:0,feesMinor:0,covered:[],openingBalanceMinor:1100,carriedFrom:[{statementId:'cc:2026-12',amountMinor:1100}]})
- put('paylaterBills/pl:2026-12',{...audit,methodId:'pl',billingMonth:'2026-12',dueDate:'2026-12-12',amountMinor:700,note:''})
- put('scenarios/bonus',{...audit,kind:'income',name:'Bonus',payload:{date,categoryId:'extra',amountMinor:300},convertedId:null})
- for(const kind of ['installment','cashAdvance']){
-  put('scenarios/'+kind,{...audit,kind,name:kind,payload:{amount:12000,first:date,mode:'zero',count:3,methodId:'cc',categoryId:'shopping'},convertedId:kind==='installment'?'phone':null})
- }
- for(const kind of ['recurring','once']){
-  put('scenarios/'+kind,{...audit,kind,name:kind,payload:{date,amountMinor:500,categoryId:'shopping'},convertedId:null})
- }
- put('scenarios/later',{...audit,kind:'paylater',name:'QA',payload:{methodId:'pl',amountMinor:700,billingMonth:'2026-12',dueDate:'2026-12-12'},convertedId:null})
- put('scenarios/settle',{...audit,kind:'settlement',name:'QA',payload:{date,planId:'loan',payoffMinor:11000,feeMinor:100},convertedId:null})
- const {id:unused,...base}=entry(1);void unused
- const add=(id:string,amountMinor:number,fields:Partial<Entry>)=>{
-  put('transactions/'+id,{...base,title:id,amountMinor,planningRelevant:true,...fields})
-  if(fields.slipHash)put('slipReferences/'+fields.slipHash,{transactionId:id})
- }
- add('income',900000,{type:'income',categoryId:'salary',replacesIncome:'salary'})
- add('loan-origin',12000,{type:'income',categoryId:'extra',treatment:'loanProceeds',originPlanId:'loan'})
- add('phone-origin',12000,{treatment:'installmentPurchase',originPlanId:'phone',paymentMethodId:'cc',tripId:'trip'})
- add('card',2000,{treatment:'cardPurchase',paymentMethodId:'cc',cardId:'cc',billingMonth:'2026-12',cardDue:bill.dueDate})
- add('payment',5000,{categoryId:'credit',statementId:'cc:2026-12',occurrenceId:'cc:2026-12',slipHash:'a'.repeat(64),slipTime:'12:34'})
- add('later',700,{occurrenceId:'pl:2026-12'})
- add('rent',1000,{occurrenceId:'rent:'+date,planId:'rent'})
- add('tea',125,{tripId:'trip',subcategoryId:'tea',planningRelevant:false,importKey:'trip-v1:tea',paymentMethodId:'cash'})
- add('pending',321,{status:'pending'})
- add('pending-income',654,{status:'pending',type:'income',categoryId:'extra'})
- add('removed',999999,{deletedAt:audit.updatedAt,slipHash:'b'.repeat(64),planningRelevant:false})
+ seedDocuments((key,value)=>store.docs.set('users/source'+(key?'/'+key:''),{...value}))
 }
-function balances({transactions,planning,workspace}:Backup){
- const events=buildOccurrences(planning,workspace,asOf)
- const finance=workspace.finance
- return {
-  cash:cashTotals(transactions,asOf),
-  dashboard:dashboardMetrics({today:asOf,finance,entries:transactions,openingEntries:transactions,events,planning,openingLoaded:true}),
-  forecast:forecastPreview(events,transactions,finance,asOf,12,planning.financeHistory),
-  report:reportModel(transactions,planning,events,'2026-12-01','2026-12-31',asOf),
-  calendar:calendarMonth(transactions,'2026-12',asOf),
-  trip:tripSummary(transactions,'trip',asOf),
-  events,
+describe('interrupted writes and competing devices (mock SDK only)',()=>{
+ function putEntry(e:Entry){
+  const {id,...value}=e
+  store.docs.set(path('transactions/'+id),value)
  }
-}
+ it('never restores an extra document removed after the user reviewed the file',async()=>{
+  const first=entry(1)
+  putEntry(first)
+  const reviewed=await readBackup(uid)
+  store.docs.delete(path('transactions/'+first.id))
+  await expect(restoreBackup(uid,backup([first,entry(2)]),()=>{},reviewed)).rejects.toThrow('ตัวอย่าง')
+  expect(store.writes).toBe(0)
+ })
+ it('does not silently shrink a confirmed CSV selection after a competing import',async()=>{
+  const first=entry(1),reviewed=await readBackup(uid)
+  const rows=await previewImport(tripRows(csvText([first,entry(2)],ws)),{},ws,[],asOf)
+  putEntry(first)
+  await expect(importRows(uid,rows,ws,()=>{},reviewed)).rejects.toThrow('ตัวอย่าง')
+  expect(store.writes).toBe(0)
+ })
+ it('stops before the next restore batch if another device edits the workspace',async()=>{
+  const source=backup(Array.from({length:101},(_,i)=>entry(i)))
+  store.beforeAttempt=n=>{
+   if(n===2)store.docs.set(path(workspacePaths.methods),{...ws.methods,revision:2})
+  }
+  await expect(restoreBackup(uid,source,()=>{})).rejects.toThrow('การตั้งค่า')
+  expect(store.writes).toBe(100)
+  expect(store.docs.has(path('transactions/'+source.transactions[100].id))).toBe(false)
+ })
+ it.each(['CSV','JSON'])('stops %s when a competing device takes a slip after the preflight',async mode=>{
+  const slip={...entry(1),slipHash:'a'.repeat(64)}
+  const other={...slip,id:'competing'}
+  const key=path('slipReferences/'+slip.slipHash)
+  store.beforeAttempt=()=>{putEntry(other);store.docs.set(key,{transactionId:other.id})}
+  const rows=await previewImport(tripRows(csvText([entry(2),slip],ws)),{},ws,[],asOf)
+  await expect(mode==='CSV'?importRows(uid,rows,ws,()=>{}):restoreBackup(uid,backup([entry(2),slip]),()=>{})).rejects.toThrow('เคยบันทึก')
+  expect(store.writes).toBe(0)
+  expect(store.docs.get(key)).toEqual({transactionId:other.id})
+ })
+ it.each(['CSV','JSON'])('rejects the entire second %s batch when a different amount takes its last ID',async mode=>{
+  const entries=Array.from({length:102},(_,i)=>entry(i))
+  const competing={...entries[101],amountMinor:98765}
+  const reviewed=await readBackup(uid)
+  const rows=await previewImport(tripRows(csvText(entries,ws)),{},ws,[],asOf)
+  store.beforeAttempt=n=>{if(n===2)putEntry(competing)}
+  const progress=vi.fn()
+  const run=mode==='CSV'?importRows(uid,rows,ws,progress,reviewed):restoreBackup(uid,backup(entries),progress,reviewed)
+  await expect(run).rejects.toThrow(/ระหว่าง/)
+  expect(progress.mock.calls).toEqual([[100,102]])
+  expect(store.writes).toBe(100)
+  expect(store.docs.has(path('transactions/'+entries[100].id))).toBe(false)
+  expect(store.docs.get(path('transactions/'+competing.id))?.amountMinor).toBe(98765)
+  const current=await readBackup(uid)
+  if(mode==='CSV'){
+   const fresh=await previewImport(tripRows(csvText(entries,ws)),{},ws,current.transactions,asOf)
+   expect(fresh.filter(r=>r.fields).map(r=>r.id)).toEqual([entries[100].id])
+   expect(fresh.at(-1)?.issue).toContain('ไม่เขียนทับ')
+  }else{
+   await expect(restoreBackup(uid,backup(entries),progress,current)).rejects.toThrow('ไม่เขียนทับ')
+  }
+  expect(store.writes).toBe(100)
+ })
+ it.each(['CSV','JSON'])('resumes %s after a committed batch loses its acknowledgement',async mode=>{
+  const entries=Array.from({length:201},(_,i)=>({...entry(i),slipHash:i.toString(16).padStart(64,'0')}))
+  const source=parseBackup(serializeBackup(backup(entries)))
+  const csv=csvText(entries,ws)
+  async function run(){
+   const reviewed=await readBackup(uid)
+   if(mode==='JSON')return restoreBackup(uid,source,()=>{},reviewed)
+   const rows=await previewImport(tripRows(csv),{},ws,reviewed.transactions,asOf)
+   return importRows(uid,rows,ws,()=>{},reviewed)
+  }
+  store.lostAck=2
+  await expect(run()).rejects.toThrow('lost acknowledgement')
+  expect((await readBackup(uid)).transactions).toHaveLength(200)
+  expect(await run()).toBe(1)
+  expect(await run()).toBe(0)
+  expect(store.writes).toBe(402)
+  const restored=await readBackup(uid)
+  expect(csvText(restored.transactions,ws)).toBe(csv)
+  expect(cashTotals(restored.transactions,asOf)).toEqual(cashTotals(entries,asOf))
+ })
+})
 describe('data repository (mock SDK only)',()=>{
  it('imports an exported CSV without mapping, keeps slip guards and does not duplicate cash on retry',async()=>{
   const source=seedWorkspace('2026-12')

@@ -1,0 +1,77 @@
+import { createRoot } from 'react-dom/client'
+import { doc,getDocFromServer,setDoc,writeBatch } from 'firebase/firestore'
+import { uid,db,anonymous,outsider } from './client'
+import { ownerDb } from '../../src/lib/firestore'
+import { entry,seedDocuments,balances } from '../../src/features/data/backupFixture'
+import { loadWorkspace } from '../../src/features/settings/repository'
+import { readBackup,restoreBackup,importRows } from '../../src/features/data/repository'
+import { canonical,backupRows,parseBackup,previewImport,tripRows } from '../../src/features/data/domain'
+import { csvText } from '../../src/features/transactions/domain'
+import DataPanel from '../../src/features/data/DataPanel'
+import '../../src/index.css'
+
+const root=document.getElementById('root')!
+const path=(key:string)=>'users/'+uid+(key?'/'+key:'')
+async function denied(operation:Promise<unknown>){
+ try{await operation}catch(error){if((error as {code:string}).code==='permission-denied')return;throw error}
+ throw Error('Rules allowed an unauthorized request')
+}
+
+async function start(){
+ if(ownerDb(uid)!==db)throw Error('Unexpected database')
+ if(location.search.includes('seed=1')&&uid==='qa-source'){
+  const batch=writeBatch(db)
+  seedDocuments((key,value)=>batch.set(doc(db,path(key)),value))
+  for(let i=0;i<201;i++){
+   const {id,...value}=entry(i)
+   batch.set(doc(db,path('transactions/'+id)),value)
+  }
+  await batch.commit()
+ }
+ const workspace=await loadWorkspace(uid)
+ const api={
+  async rules(){
+   const other=uid==='qa-source'?'qa-target':'qa-source'
+   await denied(getDocFromServer(doc(db,'users/'+other)))
+   await denied(setDoc(doc(db,'users/'+other+'/transactions/forbidden'),{test:true}))
+   await denied(getDocFromServer(doc(anonymous(),path(''))))
+   await denied(getDocFromServer(doc(outsider(),'users/qa-unknown')))
+  },
+  async snapshot(){
+   const data=await readBackup(uid)
+   const metrics=balances(data)
+   const normalized=JSON.stringify(metrics,(_,value)=>value instanceof Map?[...value.entries()]:value)
+   return {documents:canonical(backupRows(data)),metrics:normalized,cash:metrics.cash,base:metrics.dashboard.cashBase,count:data.transactions.length}
+  },
+  async interrupt(file:string){
+   const source=parseBackup(file)
+   for(let i=201;i<302;i++)source.transactions.push(entry(i))
+   const reviewed=await readBackup(uid)
+   try{
+    await restoreBackup(uid,source,done=>{if(done===100)throw Error('simulated disconnect')},reviewed)
+   }catch(error){
+    if((error as Error).message!=='simulated disconnect')throw error
+    const partial=await readBackup(uid)
+    const remaining=await restoreBackup(uid,source,()=>{},partial)
+    const final=await readBackup(uid)
+    const retry=await restoreBackup(uid,source,()=>{},final)
+    return [partial.transactions.length,remaining,final.transactions.length,retry]
+   }
+   throw Error('Expected interrupted restore')
+  },
+  sampleCsv(){
+   return csvText([entry(600),{...entry(601),type:'income',categoryId:'extra'}],workspace)
+  },
+  async prepare(id:string){
+   const reviewed=await readBackup(uid)
+   const candidate={...entry(500),id,slipHash:'c'.repeat(64),slipTime:'12:15'}
+   const rows=await previewImport(tripRows(csvText([candidate],workspace)),{},workspace,reviewed.transactions)
+   if(!rows[0].fields)throw Error('Invalid concurrent import fixture')
+   api.commit=()=>importRows(uid,rows,workspace,()=>{},reviewed)
+  },
+  commit:async():Promise<number>=>{throw Error('Missing preview')},
+ }
+ Object.assign(window,{qa:api})
+ createRoot(root).render(<DataPanel uid={uid} workspace={workspace}/>)
+}
+start().catch(error=>{root.textContent='Setup failed: '+error.message;throw error})

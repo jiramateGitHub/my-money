@@ -25,6 +25,18 @@ describe('private Excel CSV import',()=>{
  it('skips ambiguous matching and duplicate rows',async()=>{const e=row('other',{date:today,title:source.title,amountMinor:125050});expect((await previewImport([source],{'อาหาร':'food'},ws,[e],today))[0].fields).toBeUndefined();const r=await previewImport([source,{...source,row:10,sourceId:'test-2'}],{'อาหาร':'food'},ws,[],today);expect(r.filter(r=>r.fields)).toHaveLength(1)})
 })
 describe('My Money transactions CSV v1',()=>{
+ it('rejects both competing rows regardless of file order',async()=>{
+  const a=row('tea',{slipHash:'a'.repeat(64)})
+  const b=row('other',{slipHash:a.slipHash,amountMinor:999})
+  const native=tripRows(csvText([a,b],ws))
+  const legacy=[source,{...source,row:10,amount:'99.00'}]
+  for(const input of [native,legacy]){
+   for(const rows of [input,[...input].reverse()]){
+    const result=await previewImport(rows,{'อาหาร':'food'},ws,[],today)
+    expect(result.every(r=>!r.fields&&r.issue?.includes('ซ้ำ'))).toBe(true)
+   }
+  }
+ })
  const csv=csvText([row()],ws)
  it('requires version, complete headers and complete rows',()=>{
   expect(()=>tripRows(csv.replace('transactions-v1','transactions-v2'))).toThrow('เวอร์ชัน')
