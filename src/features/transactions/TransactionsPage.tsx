@@ -5,7 +5,7 @@ import { SlipDialog } from '../slips/SlipDialog'
 import { linkSlip } from '../slips/repository'
 import { ScanLine } from 'lucide-react'
 import { PurchaseLink,SplitExpense } from './PurchaseLink'
-import { tripTransactionsScope } from './repository'
+import { applyPlanningResult } from './refresh'
 import { PeriodPresets } from '../../components/PeriodPresets'
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery, useQueries, useMutation } from '@tanstack/react-query'
@@ -92,7 +92,10 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const [slips,setSlips]=useState(false)
   async function attachSlip(hash:string,time:string,entry:Entry){
     await linkSlip(uid,hash,time,entry)
-    await Promise.all([transactionsKey(uid,entry.month),tripTransactionsScope(uid),planningKey(uid)].map(queryKey=>queryClient.invalidateQueries({queryKey})))
+    await Promise.all([transactionsKey(uid,entry.month),
+      ...(entry.tripId?[tripTransactionsKey(uid,entry.tripId)]:[]),
+      ...(entry.planningRelevant?[planningKey(uid)]:[]),
+    ].map(queryKey=>queryClient.invalidateQueries({queryKey,exact:true})))
     setNotice('เชื่อมสลิปกับรายการเดิมแล้ว ไม่มีการเพิ่มยอด')
   }
   const paylaterOpen=params.get('paylater')==='1'
@@ -118,11 +121,14 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   const tripId=filters.tripId??''
   const specificTrip=isSpecificTrip(tripId)
   const allDates=specificTrip&&!useTripDateRange
-  const tripQuery=useQuery({queryKey:tripTransactionsKey(uid,tripId),queryFn:({signal})=>loadTripEntries(uid,tripId,signal),enabled:allDates})
-  const queryMonths=[...new Set([...(allDates?[]:months),...(requestedEditor&&!requestedEditor.original?[current,...(historyPrevious?[prior]:[])]:[])])]
+  const needsLedger=tab==='all'||params.has('entry')
+  const ledgerMonths=needsLedger&&!allDates?months:[]
+  const tripQuery=useQuery({queryKey:tripTransactionsKey(uid,tripId),queryFn:({signal})=>loadTripEntries(uid,tripId,signal),enabled:needsLedger&&allDates})
+  const needsHistory=requestedEditor&&!requestedEditor.original
+  const queryMonths=[...new Set([...ledgerMonths,...(needsHistory||slips?[current]:[]),...(needsHistory&&historyPrevious?[prior]:[])])]
   const queries=useQueries({queries:queryMonths.map(month=>({queryKey:transactionsKey(uid,month),queryFn:({signal}:{signal:AbortSignal})=>loadMonth(uid,month,signal)}))})
   const byMonth=new Map(queryMonths.map((month,i)=>[month,queries[i]]))
-  const selected=allDates?[tripQuery]:months.map(month=>byMonth.get(month)!)
+  const selected=needsLedger&&allDates?[tripQuery]:ledgerMonths.map(month=>byMonth.get(month)!)
   const loading=selected.some(result=>result.isPending)
   const fetching=selected.some(result=>result.isFetching)
   const problem=selected.find(result=>result.isError)
@@ -181,30 +187,21 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
   })
   async function saveMany(rows:EntryFields[]){
     await saveMonthlyIncome(uid,rows,workspace)
-    await Promise.all([...rows.map(row=>transactionsKey(uid,row.month)),['uid',uid,'planningInputs']].map(queryKey=>
+    await Promise.all([...rows.map(row=>transactionsKey(uid,row.month)),...(rows.some(row=>row.planningRelevant)?[planningKey(uid)]:[])].map(queryKey=>
       queryClient.invalidateQueries({queryKey,exact:true,refetchType:'active'})))
     setNotice('บันทึกรายรับแล้ว '+rows.length+' รายการ')
   }
   async function save(change:EntryChange){await mutation.mutateAsync(change)}
-  async function refreshPlanning(){await queryClient.invalidateQueries({queryKey:planningKey(uid),exact:true,refetchType:'active'})}
   async function savePlanning(command:PlanningCommand,conversion?:{id:string;revision:number;convertedId:string}){
     if(!planning)throw Error('ข้อมูลแผนยังโหลดไม่ครบ')
     const result=await commitPlanning(uid,planning,workspace,command,conversion)
-    queryClient.setQueryData(planningKey(uid),result.data)
-    for(const {entry,oldMonth} of result.entries){
-      for(const month of new Set([entry.month,oldMonth].filter((value):value is string=>!!value))){
-        await queryClient.invalidateQueries({queryKey:transactionsKey(uid,month),exact:true,refetchType:'active'})
-      }
-    }
+    await applyPlanningResult(queryClient,uid,planning,result)
     if(command.kind==='split'||command.kind==='attach'||command.kind==='origin')setExpandedRow(null)
-    if(result.entries.length)await queryClient.invalidateQueries({queryKey:tripTransactionsScope(uid)})
     setNotice('บันทึกข้อมูลแล้ว')
   }
   async function saveOrigin(command:OriginCommand){
     const conversion=convertScenario&&!convertScenario.convertedId?{id:convertScenario.id,revision:convertScenario.revision,convertedId:command.purchaseId}:undefined
     await savePlanning(command,conversion)
-    await refreshPlanning()
-    if(command.purchase.tripId)await queryClient.invalidateQueries({queryKey:tripTransactionsKey(uid,command.purchase.tripId)})
     if(conversion){await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}
   }
   async function savePayLater(methodId:string,rows:PayLaterRow[]){
@@ -212,7 +209,6 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
     if(convertScenario&&(convertScenario.kind!=='paylater'||convertScenario.payload.methodId!==methodId||!rows.some(r=>r.billingMonth===month)))throw Error('กรุณาตรวจสอบเดือนและผู้ให้บริการตามสถานการณ์')
     const conversion=convertScenario?{id:convertScenario.id,revision:convertScenario.revision,convertedId:methodId+':'+month}:undefined
     await savePlanning({kind:'paylater',methodId,rows},conversion)
-    await refreshPlanning()
     if(conversion){await queryClient.invalidateQueries({queryKey:scenariosKey(uid)});setParams({}, {replace:true})}
   }
   function patch(value:Partial<Filters>){setFilters(old=>({...old,...value}));pickDay('')}

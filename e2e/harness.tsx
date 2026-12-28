@@ -58,6 +58,13 @@ const historyData={
 }
 const calendar=location.search.includes('view=calendar')
 const state=new URLSearchParams(location.search).get('state')
+if(state==='observe-ledger'){
+  client.getQueryCache().subscribe(event=>{
+    if(event.query.queryKey[2]==='transactions'&&(event.type==='observerAdded'||event.type==='observerRemoved')){
+      document.body.dataset.ledgerObservers=String(event.query.getObserversCount())
+    }
+  })
+}
 const planKey=['uid','test','planningInputs']
 if(state==='loading')client.removeQueries({queryKey:planKey})
 if(state==='empty'){

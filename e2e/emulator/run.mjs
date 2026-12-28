@@ -153,6 +153,12 @@ try{
   return [out,out,out,out,imported.base-delta]
  }))
  console.log('PASS expense create, edit and soft delete reconcile ledger, dashboard, report and calendar')
+ const split=await target.evaluate(()=>window.qa.splitReads())
+ assert.equal(split.added,19)
+ assert.equal(split.reads.requests,2)
+ assert.equal(split.reads.estimatedReads,split.count)
+ assert.deepEqual((await target.evaluate(()=>window.qa.snapshot())).cash,imported.cash)
+ console.log('PASS 20-way split refreshed one month in two pages, unchanged cash',split)
  console.log('PASS CSV UI saved two rows, second browser skipped both, net change +0.01 THB')
  assert.equal((await source.evaluate(()=>window.qa.snapshot())).documents===before.documents,true)
  assert.deepEqual(errors,[])

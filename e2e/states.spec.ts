@@ -2,6 +2,21 @@ import { expect,test } from '@playwright/test'
 
 test.use({viewport:{width:360,height:740}})
 
+test('monthly ledger is only observed when a tab or editor needs it',async({page})=>{
+  await page.goto('/e2e/harness.html?view=transactions&state=observe-ledger')
+  const count=()=>page.locator('body').getAttribute('data-ledger-observers')
+  await expect(page.getByRole('tab',{name:'หนี้และผ่อน'})).toBeVisible()
+  expect(await count()).toBeNull()
+  await page.getByRole('tab',{name:'รอชำระ'}).click()
+  expect(await count()).toBeNull()
+  await page.getByRole('tab',{name:'รายการทั้งหมด'}).click()
+  await expect.poll(count).toBe('1')
+  await page.getByRole('tab',{name:'หนี้และผ่อน'}).click()
+  await expect.poll(count).toBe('0')
+  await page.getByRole('button',{name:'รายจ่าย',exact:true}).click()
+  await expect.poll(count).toBe('1')
+})
+
 test('debt and due tabs distinguish loading, invalid calculations and an empty month',async({page})=>{
   const open=(state:string)=>page.goto('/e2e/harness.html?view=transactions&state='+state)
   await open('loading')

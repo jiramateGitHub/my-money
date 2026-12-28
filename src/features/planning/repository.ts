@@ -52,7 +52,7 @@ type Command=
   | PaymentCommand
   | {kind:'payOverdue';payments:Pick<PaymentCommand,'eventId'|'id'|'amount'>[];date:string;methodId:string|null}
 export type PlanningCommand=Command
-type ChangedEntry={entry:Entry;oldMonth?:string}
+type ChangedEntry={entry:Entry;oldMonth?:string;oldTripId?:string|null}
 export type PlanningResult={data:PlanningData;entries:ChangedEntry[]}
 type RecordValue=Plan|Statement|Adjustment|Entry|PayLaterBill
 type Write={path:string;previous:RecordValue|undefined;next?:RecordValue}
@@ -99,7 +99,7 @@ export function preparePlanning(data:PlanningData,ws:Workspace,command:Command,t
     const v=write('transactions/'+e.id,old,transactionSchema.parse(e)) as Entry
     next={...next,entries:next.entries.filter(e=>e.id!==v.id)}
     if(v.planningRelevant&&!v.deletedAt)next.entries=[...next.entries,v]
-    changed.push({entry:v,oldMonth:old?.month})
+    changed.push({entry:v,oldMonth:old?.month,oldTripId:old?.tripId})
   }
   function validateTrip(id:string|null|undefined,previous?:Entry){
     if(id&&!ws.trips.items.some(t=>t.id===id&&(!t.archived||previous?.tripId===id)))throw Error('ทริปนี้ไม่พร้อมใช้งาน')

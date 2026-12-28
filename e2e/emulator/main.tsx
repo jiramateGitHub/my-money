@@ -7,7 +7,11 @@ import { loadWorkspace } from '../../src/features/settings/repository'
 import { readBackup,restoreBackup,importRows } from '../../src/features/data/repository'
 import { canonical,backupRows,parseBackup,previewImport,tripRows } from '../../src/features/data/domain'
 import { csvText } from '../../src/features/transactions/domain'
-import { loadMonth,saveEntry } from '../../src/features/transactions/repository'
+import { QueryClient,QueryObserver } from '@tanstack/react-query'
+import { loadMonth,saveEntry,transactionsKey } from '../../src/features/transactions/repository'
+import { applyPlanningResult } from '../../src/features/transactions/refresh'
+import { commitPlanning,loadPlanning,planningKey } from '../../src/features/planning/repository'
+import { metricsSnapshot,resetMetrics } from '../../src/lib/queryMetrics'
 import DataPanel from '../../src/features/data/DataPanel'
 import '../../src/index.css'
 
@@ -43,6 +47,24 @@ async function start(){
    const metrics=balances(data)
    const normalized=JSON.stringify(metrics,(_,value)=>value instanceof Map?[...value.entries()]:value)
    return {documents:canonical(backupRows(data)),metrics:normalized,cash:metrics.cash,base:metrics.dashboard.cashBase,count:data.transactions.length}
+  },
+  async splitReads(){
+   const client=new QueryClient()
+   const source=entry(0)
+   const queryKey=transactionsKey(uid,source.month)
+   const queryFn=()=>loadMonth(uid,source.month)
+   const before=await client.fetchQuery({queryKey,queryFn})
+   const base=await client.fetchQuery({queryKey:planningKey(uid),queryFn:()=>loadPlanning(uid)})
+   const stop=new QueryObserver(client,{queryKey,queryFn,staleTime:Infinity}).subscribe(()=>{})
+   try{
+    const original=before.find(e=>e.id===source.id)!
+    const parts=Array.from({length:20},(_,i)=>({id:i?'qa-part-'+i:original.id,date:original.date,title:'QA part '+i,amountMinor:5}))
+    const result=await commitPlanning(uid,base,workspace,{kind:'split',source:original,parts})
+    resetMetrics()
+    await applyPlanningResult(client,uid,base,result)
+    const after=client.getQueryData<typeof before>(queryKey)!
+    return {count:after.length,added:after.length-before.length,reads:metricsSnapshot().find(m=>m.scope==='ledger')}
+   }finally{stop();client.clear()}
   },
   async expenseCycle(){
    const fields=entry(900)
