@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test:e2e": "playwright test",
     "test:emulator": "node e2e/emulator/run.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",

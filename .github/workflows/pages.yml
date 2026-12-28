@@ -34,6 +34,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Install Playwright Chromium and system dependencies
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Run browser tests against local fixtures
+        run: npm run test:e2e
+        timeout-minutes: 10
       - name: Build with public Firebase configuration
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
