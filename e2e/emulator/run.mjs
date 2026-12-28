@@ -147,6 +147,12 @@ try{
  assert.equal(imported.count,316)
  assert.equal(imported.cash.cashIn,final.cash.cashIn+701)
  assert.equal(imported.cash.cashOut,final.cash.cashOut+700)
+ const cycle=await target.evaluate(()=>window.qa.expenseCycle())
+ assert.deepEqual(cycle,[1000,12345,0].map(delta=>{
+  const out=imported.cash.cashOut+delta
+  return [out,out,out,out,imported.base-delta]
+ }))
+ console.log('PASS expense create, edit and soft delete reconcile ledger, dashboard, report and calendar')
  console.log('PASS CSV UI saved two rows, second browser skipped both, net change +0.01 THB')
  assert.equal((await source.evaluate(()=>window.qa.snapshot())).documents===before.documents,true)
  assert.deepEqual(errors,[])

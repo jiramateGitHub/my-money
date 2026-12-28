@@ -7,6 +7,7 @@ import { loadWorkspace } from '../../src/features/settings/repository'
 import { readBackup,restoreBackup,importRows } from '../../src/features/data/repository'
 import { canonical,backupRows,parseBackup,previewImport,tripRows } from '../../src/features/data/domain'
 import { csvText } from '../../src/features/transactions/domain'
+import { loadMonth,saveEntry } from '../../src/features/transactions/repository'
 import DataPanel from '../../src/features/data/DataPanel'
 import '../../src/index.css'
 
@@ -42,6 +43,23 @@ async function start(){
    const metrics=balances(data)
    const normalized=JSON.stringify(metrics,(_,value)=>value instanceof Map?[...value.entries()]:value)
    return {documents:canonical(backupRows(data)),metrics:normalized,cash:metrics.cash,base:metrics.dashboard.cashBase,count:data.transactions.length}
+  },
+  async expenseCycle(){
+   const fields=entry(900)
+   const id='qa-cycle'
+   const totals=async()=>{
+    const data=await readBackup(uid)
+    const ledger=await loadMonth(uid,fields.month)
+    const {cash,dashboard,report,calendar}=balances({...data,transactions:ledger})
+    return [cash.cashOut,dashboard.actualOut,report.cashOut,calendar.reduce((n,d)=>n+d.cashOut,0),dashboard.cashBase]
+   }
+   const created=await saveEntry(uid,{id,fields})
+   const added=await totals()
+   const changed={...fields,amountMinor:12345}
+   const edited=await saveEntry(uid,{id,fields:changed,original:created})
+   const updated=await totals()
+   await saveEntry(uid,{id,fields:changed,original:edited,remove:true})
+   return [added,updated,await totals()]
   },
   async interrupt(file:string){
    const source=parseBackup(file)

@@ -8,7 +8,7 @@ import type { Backup,SourceRow } from './domain'
 import { readBackup,importRows,restoreBackup } from './repository'
 import type { Entry } from '../transactions/domain'
 const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),writes:0,attempt:0,fail:0,maxBatch:0,
- beforeAttempt:null as null|((attempt:number)=>void),lostAck:0}))
+ beforeAttempt:null as null|((attempt:number)=>void),beforeIndex:null as null|(()=>void),lostAck:0}))
 vi.mock('../../lib/firestore',()=>({ownerDb:()=>({})}))
 vi.mock('firebase/firestore',async importOriginal=>{
  const actual=await importOriginal<typeof import('firebase/firestore')>()
@@ -19,6 +19,7 @@ vi.mock('firebase/firestore',async importOriginal=>{
  query:(ref:Ref,...constraints:{kind:string;n?:number;cursor?:{id:string}}[])=>({ref,constraints}),
  getDocFromServer:async(ref:Ref)=>snap(ref.path),
  getDocsFromServer:async({ref,constraints}:{ref:Ref;constraints:{kind:string;n?:number;cursor?:{id:string}}[]})=>{
+   if(ref.path.endsWith('/slipReferences'))store.beforeIndex?.()
    let docs=[...store.docs.keys()].filter(p=>p.startsWith(ref.path+'/')&&!p.slice(ref.path.length+1).includes('/')).sort().map(snap)
    const cursor=constraints.find(c=>c.kind==='cursor')?.cursor
    if(cursor)docs=docs.slice(docs.findIndex(s=>s.id===cursor.id)+1)
@@ -42,7 +43,7 @@ function backup(transactions:Entry[]=[]):Backup{return {format:'my-money-backup'
 const path=(p:string)=>root+(p?'/'+p:'')
 beforeEach(()=>{
  store.docs.clear()
- Object.assign(store,{writes:0,attempt:0,fail:0,maxBatch:0,beforeAttempt:null,lostAck:0})
+ Object.assign(store,{writes:0,attempt:0,fail:0,maxBatch:0,beforeAttempt:null,beforeIndex:null,lostAck:0})
  for(const r of backupRows(backup()))store.docs.set(path(r.path),r.value)
 })
 
@@ -55,6 +56,18 @@ describe('interrupted writes and competing devices (mock SDK only)',()=>{
   const {id,...value}=e
   store.docs.set(path('transactions/'+id),value)
  }
+ it('rechecks a slip committed between queries and rejects the stale CSV preview',async()=>{
+  const reviewed=await readBackup(uid)
+  const slip={...entry(1),slipHash:'c'.repeat(64)}
+  const rows=await previewImport(tripRows(csvText([slip],ws)),{},ws,[],asOf)
+  store.beforeIndex=()=>{
+   store.beforeIndex=null
+   putEntry(slip)
+   store.docs.set(path('slipReferences/'+slip.slipHash),{transactionId:slip.id})
+  }
+  await expect(importRows(uid,rows,ws,()=>{},reviewed)).rejects.toThrow('ตัวอย่าง')
+  expect(store.writes).toBe(0)
+ })
  it('never restores an extra document removed after the user reviewed the file',async()=>{
   const first=entry(1)
   putEntry(first)

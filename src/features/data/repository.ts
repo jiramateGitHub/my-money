@@ -15,6 +15,9 @@ async function all(uid:string,path:string){
  while(true){const page=await getDocsFromServer(query(ref,orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(200)));measure('backup '+path,1,Math.max(1,page.size));rows.push(...page.docs);if(page.size<200)return rows;cursor=page.docs.at(-1)}
 }
 export async function readBackup(uid:string):Promise<Backup>{
+ return readSnapshot(uid,true)
+}
+async function readSnapshot(uid:string,retrySlipMismatch:boolean):Promise<Backup>{
  const db=ownerDb(uid),keys=Object.keys(workspacePaths) as WorkspaceKey[]
  const docs=await Promise.all(keys.map(k=>getDocFromServer(doc(db,root(uid,workspacePaths[k])))))
  measure('backup workspace',keys.length,keys.length)
@@ -50,8 +53,11 @@ export async function readBackup(uid:string):Promise<Backup>{
  // The index is derived, but an orphan or misdirected reservation cannot be recovered from JSON.
  const guards=await all(uid,'slipReferences')
  const expected=new Map(entries.flatMap(e=>e.slipHash?[[e.slipHash,e.id] as const]:[]))
- if(guards.length!==expected.size||guards.some(s=>!expected.has(s.id)||expected.get(s.id)!==s.data().transactionId))
+ if(guards.length!==expected.size||guards.some(s=>!expected.has(s.id)||expected.get(s.id)!==s.data().transactionId)){
+  // A competing commit can land between the ledger and index queries.
+  if(retrySlipMismatch)return readSnapshot(uid,false)
   throw Error('ข้อมูลป้องกันสลิปซ้ำไม่ตรงกับรายการ กรุณาตรวจสอบก่อนดำเนินการ')
+ }
  return b
 }
 const equal=(a:unknown,b:unknown)=>canonical(a)===canonical(b)

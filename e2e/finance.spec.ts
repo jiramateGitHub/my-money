@@ -2,6 +2,24 @@ import { test, expect } from '@playwright/test'
 
 const widths=[360,390,768,1024,1440]
 
+test('long card and installment names wrap without pushing mobile actions off screen',async({page})=>{
+  for(const view of ['due','debt']){
+    await page.goto('/e2e/harness.html?view='+view+'&longNames')
+    if(view==='debt')await page.locator('.plan-summary-trigger').click()
+    const section=page.locator(view==='due'?'.statement-block .panel-head':'details.panel[open]')
+    await expect(section).toContainText((view==='due'?'CreditCard':'Smartphone').repeat(9))
+    await page.evaluate(()=>document.fonts.ready)
+    for(const width of [360,390]){
+      await page.setViewportSize({width,height:740})
+      expect(await section.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
+      if(view==='due'){
+        await section.scrollIntoViewIfNeeded()
+        await expect(section.getByRole('button')).toBeInViewport({ratio:1})
+      }
+    }
+  }
+})
+
 test('expense and installment controls use the dialog width and keep dates aligned',async({page})=>{
   await page.goto('/e2e/harness.html?view=expense')
   await page.getByRole('button',{name:'บัตรเครดิต'}).click()

@@ -32,6 +32,10 @@ const planning={
   plans:[{...auditNew(),id:'phone',kind:'installment' as const,name:'โทรศัพท์',categoryId:'shopping',subcategoryId:null,methodId:'card',provider:'KBank',note:'',status:'active' as const,inactiveFrom:null,terms:makeSchedule({mode:'zero',amount:1200000,principal:null,down:0,count:6,first:'2027-01-10',rateScaled:0,ratePeriod:'year',fee:0,prior:0,debtType:'installment'},today)}],
 }
 
+if(new URLSearchParams(location.search).has('longNames')){
+  workspace.methods.items.find(method=>method.id==='card')!.name='CreditCard'.repeat(9)
+  planning.plans[0].name='Smartphone'.repeat(9)
+}
 const client=new QueryClient({defaultOptions:{queries:{enabled:false,staleTime:Infinity}}})
 const month=today.slice(0,7)
 const first=shiftMonth(month,1)+'-10'
