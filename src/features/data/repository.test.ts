@@ -2,10 +2,10 @@ import { beforeEach,describe,it,expect,vi } from 'vitest'
 import { seedWorkspace } from '../settings/schema'
 import { auditNew,emptyPlanning } from '../planning/domain'
 import { cashTotals,csvText } from '../transactions/domain'
-import { backupFile,backupRows,canonical,parseBackup,previewImport,serializeBackup,tripRows,workspacePaths } from './domain'
+import { backupFile,backupRows,canonical,parseBackup,previewImport,previewExistingChanges,serializeBackup,tripRows,workspacePaths } from './domain'
 import { asOf,balances,entry,seedDocuments } from './backupFixture'
 import type { Backup,SourceRow } from './domain'
-import { readBackup,importRows,restoreBackup } from './repository'
+import { readBackup,importRows,restoreBackup,applyExistingChanges } from './repository'
 import type { Entry } from '../transactions/domain'
 const store=vi.hoisted(()=>({docs:new Map<string,Record<string,unknown>>(),writes:0,attempt:0,fail:0,maxBatch:0,
  beforeAttempt:null as null|((attempt:number)=>void),beforeIndex:null as null|(()=>void),lostAck:0}))
@@ -56,6 +56,57 @@ describe('interrupted writes and competing devices (mock SDK only)',()=>{
   const {id,...value}=e
   store.docs.set(path('transactions/'+id),value)
  }
+ it('updates only selected amounts by ID, preserving salary replacement and creation audit',async()=>{
+  const salary:Entry={...entry(1),type:'income',categoryId:'salary',replacesIncome:'salary',planningRelevant:true}
+  const expense=entry(2)
+  putEntry(salary);putEntry(expense)
+  const reviewed=await readBackup(uid)
+  const csv=tripRows(csvText([{...salary,amountMinor:3443140},{...expense,amountMinor:900}],ws))
+  const [first]=previewExistingChanges(csv,ws,reviewed.transactions,'update')
+  expect(await applyExistingChanges(uid,'update',[first],()=>{},reviewed)).toBe(1)
+  const result=await readBackup(uid)
+  const updated=result.transactions.find(e=>e.id===salary.id)!
+  expect(updated).toEqual({...salary,amountMinor:3443140,revision:salary.revision+1,updatedAt:updated.updatedAt})
+  expect(result.transactions.find(e=>e.id===expense.id)).toEqual(expense)
+  expect(previewExistingChanges(csv,ws,result.transactions,'update')[0].alreadyPresent).toBe(true)
+  await expect(applyExistingChanges(uid,'update',[first],()=>{},reviewed)).rejects.toThrow('ตรวจรายการ')
+  expect(store.writes).toBe(1)
+ })
+ it('rejects a competing edit before updating any row in the same batch',async()=>{
+  const original=[entry(1),entry(2)]
+  original.forEach(putEntry)
+  const reviewed=await readBackup(uid)
+  const csv=tripRows(csvText(original.map(e=>({...e,amountMinor:500})),ws))
+  const rows=previewExistingChanges(csv,ws,reviewed.transactions,'update')
+  store.beforeAttempt=()=>putEntry({...original[1],note:'changed on another device',revision:2})
+  await expect(applyExistingChanges(uid,'update',rows,()=>{},reviewed)).rejects.toThrow('ยอดเดิมและยอดใหม่')
+  expect(store.writes).toBe(0)
+  expect((await readBackup(uid)).transactions[0]).toEqual(original[0])
+ })
+ it('soft-deletes only selected rows, retains slip references and skips deleted IDs on retry',async()=>{
+  const receipt={...entry(1),slipHash:'f'.repeat(64),slipTime:'12:30'}
+  const salary:Entry={...entry(2),type:'income',categoryId:'salary',replacesIncome:'salary',planningRelevant:true}
+  const unselected=entry(3)
+  const original=[receipt,salary,unselected]
+  original.forEach(putEntry)
+  const guard={transactionId:receipt.id}
+  store.docs.set(path('slipReferences/'+receipt.slipHash),guard)
+  const reviewed=await readBackup(uid)
+  const csv=tripRows(csvText(original,ws))
+  const rows=previewExistingChanges(csv,ws,reviewed.transactions,'delete')
+  expect(rows[1].warning).toContain('ยอดรายรับตามแผน')
+  await expect(applyExistingChanges(uid,'delete',[{...rows[0],operation:'update'}],()=>{},reviewed)).rejects.toThrow('รายการที่จะลบ')
+  expect(await applyExistingChanges(uid,'delete',rows.slice(0,2),()=>{},reviewed)).toBe(2)
+  const after=await readBackup(uid)
+  for(const [index,before] of original.slice(0,2).entries()){
+   const current=after.transactions[index]
+   expect(current.deletedAt).not.toBeNull()
+   expect(current).toEqual({...before,deletedAt:current.deletedAt,updatedAt:current.updatedAt,revision:before.revision+1,planningRelevant:false})
+  }
+  expect(after.transactions[2]).toEqual(unselected)
+  expect(store.docs.get(path('slipReferences/'+receipt.slipHash))).toEqual(guard)
+  expect(previewExistingChanges(csv,ws,after.transactions,'delete').map(row=>!!row.fields)).toEqual([false,false,true])
+ })
  it('rechecks a slip committed between queries and rejects the stale CSV preview',async()=>{
   const reviewed=await readBackup(uid)
   const slip={...entry(1),slipHash:'c'.repeat(64)}

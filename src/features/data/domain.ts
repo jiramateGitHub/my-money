@@ -2,7 +2,7 @@ import { Timestamp } from 'firebase/firestore'
 import { z } from 'zod'
 import { parseWorkspace,financeSchema,schemas,tripSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
-import { transactionSchema,transactionFields,makeFields,isoDate,normalizeTitle,csvColumns,csvVersion,type CsvRecord } from '../transactions/domain'
+import { transactionSchema,transactionFields,makeFields,isoDate,linked,normalizeTitle,csvColumns,csvVersion,transactionCsvRecord,type CsvRecord } from '../transactions/domain'
 import type { Entry,EntryFields } from '../transactions/domain'
 import { planSchema,statementSchema,adjustmentSchema,buildOccurrences,statementTotal,paylaterBillSchema,paylaterBillsOf,scenarioSchema } from '../planning/domain'
 import type { PlanningData,Scenario } from '../planning/domain'
@@ -191,8 +191,54 @@ export function withImportedTrips(ws:Workspace,rows:SourceRow[]):Workspace{
  }
  return parseWorkspace({...ws,trips:{...ws.trips,items}})
 }
-export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string;warning?:string;alreadyPresent?:boolean}
+export type ExistingCsvMode='update'|'delete'
+export type ImportRow={source:SourceRow;id:string;fields?:EntryFields;issue?:string;warning?:string;alreadyPresent?:boolean;previousAmountMinor?:number;operation?:ExistingCsvMode}
 export const fingerprint=(e:Pick<EntryFields,'date'|'type'|'title'|'amountMinor'>)=>[e.date,e.type,normalizeTitle(e.title),e.amountMinor].join('|')
+
+export function previewExistingChanges(rows:SourceRow[],ws:Workspace,existing:Entry[],operation:ExistingCsvMode):ImportRow[]{
+ const deleting=operation==='delete'
+ const known=new Map(existing.map(entry=>[entry.id,entry]))
+ const existingFingerprints=new Set(deleting?[]:existing.map(fingerprint))
+ const ids=new Set<string>(),duplicateIds=new Set<string>()
+ for(const row of rows){
+  if(ids.has(row.sourceId))duplicateIds.add(row.sourceId)
+  ids.add(row.sourceId)
+ }
+ const proposed=new Map<string,number>()
+ const result=rows.map((source):ImportRow=>{
+  const id=source.sourceId,entry=known.get(id)
+  const row={source,id,previousAmountMinor:entry?.amountMinor,operation}
+  const csv=source.standard
+  if(!csv)return {...row,issue:'ใช้ My Money CSV รุ่น 1 เพื่อจับคู่รายการเดิม'}
+  if(duplicateIds.has(id))return {...row,issue:'รหัสรายการซ้ำในไฟล์'}
+  if(!entry)return {...row,issue:'ไม่พบ transactionId นี้ในบัญชี'}
+  if(entry.deletedAt)return {...row,issue:'รายการนี้เคยถูกลบแล้ว'}
+  const kind=ws.methods.items.find(method=>method.id===entry.paymentMethodId)?.kind
+  if(entry.treatment!=='ordinary'||linked(entry)||entry.originPlanId||kind==='credit'||kind==='paylater'||
+     ws.categories.items.some(category=>category.id===entry.categoryId&&category.purpose==='credit'))
+   return {...row,issue:'รายการบัตร ผ่อน กู้ หรือยอดชำระที่เชื่อมแผนต้องจัดการจากรายการเดิม'}
+  const current=transactionCsvRecord(entry,ws)
+  if(csvColumns.some(column=>column!=='จำนวนเงิน (บาท)'&&csv[column]!==current[column]))
+   return {...row,issue:deleting?'ข้อมูลในไฟล์ต่างจากรายการเดิม กรุณาส่งออก CSV ใหม่':'ข้อมูลในไฟล์ต่างจากรายการเดิม กรุณาส่งออกใหม่และแก้เฉพาะจำนวนเงิน'}
+  try{
+   const amountMinor=parseMinor(source.amount)
+   if(deleting){
+    if(amountMinor!==entry.amountMinor)return {...row,issue:'ยอดในไฟล์ต่างจากยอดปัจจุบัน กรุณาส่งออก CSV ใหม่'}
+    return {...row,fields:transactionFields.parse(entry),warning:entry.replacesIncome?'เมื่อลบ เดือนนี้จะกลับไปใช้ยอดรายรับตามแผน':''}
+   }
+   if(amountMinor===entry.amountMinor)return {...row,alreadyPresent:true,issue:'ยอดตรงกันแล้ว'}
+   if(amountMinor<=0)throw Error('จำนวนเงินต้องมากกว่าศูนย์')
+   const fields=transactionFields.parse({...entry,amountMinor})
+   const key=fingerprint(fields)
+   if(existingFingerprints.has(key))return {...row,issue:'ยอดใหม่ทำให้ชื่อ วันที่ ประเภท และยอดตรงกับรายการอื่น'}
+   proposed.set(key,(proposed.get(key)??0)+1)
+   return {...row,fields}
+  }catch(e){return {...row,issue:e instanceof Error?e.message:'จำนวนเงินไม่ถูกต้อง'}}
+ })
+ if(deleting)return result
+ return result.map(row=>row.fields&&(proposed.get(fingerprint(row.fields))??0)>1
+  ?{...row,fields:undefined,issue:'ยอดใหม่ซ้ำกับอีกแถวในไฟล์'}:row)
+}
 function standardFields(source:SourceRow,r:CsvRecord,ws:Workspace,today:string){
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(source.sourceId)||/^__.*__$/.test(source.sourceId))throw Error('รหัสรายการไม่ถูกต้อง')
  if(r['ลักษณะกระแสเงินสด']!=='ordinary'||r['รหัสแผน']||r['บัตรเครดิต']||r['วันครบกำหนดบัตร']||r.replacesIncome)

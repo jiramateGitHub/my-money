@@ -4,7 +4,7 @@ import { seedWorkspace } from '../settings/schema'
 import { csvText,makeFields } from '../transactions/domain'
 import type { Entry } from '../transactions/domain'
 import { auditNew,emptyPlanning } from '../planning/domain'
-import { parseCsv,tripRows,previewImport,parseBackup,serializeBackup,canonical,backupRows,validateBackup,suggestedMapping } from './domain'
+import { parseCsv,tripRows,previewImport,previewExistingChanges,parseBackup,serializeBackup,canonical,backupRows,validateBackup,suggestedMapping } from './domain'
 import type { Backup,SourceRow } from './domain'
 import { restorePreview } from './repository'
 const today='2026-12-10',ws=seedWorkspace('2026-12')
@@ -79,6 +79,51 @@ describe('backup / non-destructive restore',()=>{
  it('allows changed config only on pristine bootstrap',()=>{const b=backup();b.workspace={...ws,finance:{...ws.finance,salaryMinor:1000}};expect(restorePreview(b,backup()).map(r=>r.path)).toEqual(['configs/finance']);expect(()=>restorePreview(b,backup([row()]))).toThrow()})
  it('does not include duplicate planning entries in serialized backup',()=>{const b=backup();b.planning.entries=[row()];expect(JSON.parse(serializeBackup(b)).planning).not.toHaveProperty('entries');expect(backupRows(b).length).toBe(6)})
  it('reads legacy backups without Pay Later bills or scenarios',()=>{const text=serializeBackup(backup([row()]));const raw=JSON.parse(text);delete raw.planning.paylaterBills;delete raw.scenarios;const parsed=parseBackup(JSON.stringify(raw));expect(parsed.planning.paylaterBills??[]).toEqual([]);expect(parsed.scenarios??[]).toEqual([])})
+})
+describe('CSV amount updates',()=>{
+ it('matches by ID and preserves salary replacement and exact satang',()=>{
+  const salary=row('salary-dec',{type:'income',categoryId:'salary',title:'เงินเดือน',amountMinor:3443100,replacesIncome:'salary',planningRelevant:true})
+  const [result]=previewExistingChanges(tripRows(csvText([{...salary,amountMinor:3443140}],ws)),ws,[salary],'update')
+  expect(result).toMatchObject({id:salary.id,previousAmountMinor:3443100,fields:{amountMinor:3443140,replacesIncome:'salary',planningRelevant:true}})
+ })
+ it('skips an unchanged amount and rejects altered metadata, missing, deleted and linked targets',()=>{
+  const current=row()
+  const revised={...current,amountMinor:200}
+  const linked=row('linked',{occurrenceId:'plan:1',planId:'plan',planningRelevant:true})
+  const cases:[Entry,Entry[],string][]=[
+   [current,[current],'ยอดตรงกันแล้ว'],[{...revised,title:'edited'},[current],'แก้เฉพาะจำนวนเงิน'],
+   [revised,[],'ไม่พบ transactionId'],[revised,[{...current,deletedAt:Timestamp.now()}],'เคยถูกลบ'],
+   [{...linked,amountMinor:200},[linked],'เชื่อมแผน'],[{...current,amountMinor:0},[current],'มากกว่าศูนย์'],
+  ]
+  for(const [entry,existing,issue] of cases){
+   const [result]=previewExistingChanges(tripRows(csvText([entry],ws)),ws,existing,'update')
+   expect(result.fields).toBeUndefined()
+   expect(result.issue).toContain(issue)
+  }
+ })
+ it('rejects repeated IDs and amount changes that would duplicate another entry',()=>{
+  const a=row('a'),b=row('b',{amountMinor:200})
+  const nextA={...a,amountMinor:300},nextB={...b,amountMinor:300}
+  const check=(entries:Entry[],existing:Entry[])=>previewExistingChanges(tripRows(csvText(entries,ws)),ws,existing,'update')
+  expect(check([nextA,nextA],[a]).every(r=>!r.fields&&r.issue?.includes('รหัสรายการซ้ำ'))).toBe(true)
+  expect(check([nextA,nextB],[a,b]).every(r=>!r.fields&&r.issue?.includes('อีกแถวในไฟล์'))).toBe(true)
+  expect(check([{...a,amountMinor:200}],[a,b])[0].issue).toContain('ตรงกับรายการอื่น')
+ })
+})
+describe('CSV soft delete',()=>{
+ it('requires a matching live ID and current amount and skips duplicate or already deleted IDs',()=>{
+  const current=row('receipt')
+  const preview=(entries:Entry[],existing:Entry[])=>previewExistingChanges(tripRows(csvText(entries,ws)),ws,existing,'delete')
+  const [valid]=preview([current],[current])
+  expect(valid).toMatchObject({id:current.id,operation:'delete',fields:{amountMinor:100}})
+  expect(preview([current],[{...current,amountMinor:200}])[0]).toMatchObject({issue:expect.stringContaining('ยอดปัจจุบัน')})
+  expect(preview([current],[{...current,note:'reviewed'}])[0].fields).toBeUndefined()
+  expect(preview([current],[row('different')])[0].fields).toBeUndefined()
+  expect(preview([current],[{...current,deletedAt:Timestamp.now()}])[0].issue).toContain('เคยถูกลบ')
+  expect(preview([current,current],[current]).every(result=>!result.fields&&result.issue?.includes('ซ้ำ'))).toBe(true)
+  const linked=row('linked',{planId:'plan',occurrenceId:'plan:1',planningRelevant:true})
+  expect(preview([linked],[linked])[0].fields).toBeUndefined()
+ })
 })
 describe('prepared expense import',()=>{
  it('suggests only existing active matching expense categories',()=>{

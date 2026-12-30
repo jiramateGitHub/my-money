@@ -145,24 +145,27 @@ export const csvVersion='my-money-transactions-v1'
 export const csvColumns=['วันที่ (ค.ศ.)','รายการ','ประเภท','หมวดหมู่','หมวดหมู่ย่อย','จำนวนเงิน (บาท)','สถานะ','วิธีชำระ','หมายเหตุ','ลักษณะกระแสเงินสด','รหัสแผน','บัตรเครดิต','วันครบกำหนดบัตร','tripId','ชื่อทริป',
   'format','transactionId','categoryId','subcategoryId','paymentMethodId','tripStartDate','replacesIncome','slipHash','slipTime'] as const
 export type CsvRecord=Record<typeof csvColumns[number],string>
+export function transactionCsvRecord(e:Entry,workspace:Workspace):CsvRecord{
+  const cat=workspace.categories.items.find(c=>c.id===e.categoryId),method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
+  const trip=workspace.trips.items.find(t=>t.id===e.tripId)
+  return {
+    'วันที่ (ค.ศ.)':e.date,'รายการ':e.title,'ประเภท':e.type==='income'?'รายรับ':'รายจ่าย',
+    'หมวดหมู่':cat?.name??e.categoryId,'หมวดหมู่ย่อย':cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',
+    'จำนวนเงิน (บาท)':minorInput(e.amountMinor),'สถานะ':e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',
+    'วิธีชำระ':method?.name??'','หมายเหตุ':e.note,'ลักษณะกระแสเงินสด':e.treatment,
+    'รหัสแผน':e.occurrenceId??e.originPlanId??e.planId??e.statementId??'','บัตรเครดิต':e.cardId?method?.name??e.cardId:'','วันครบกำหนดบัตร':e.cardDue??'',
+    tripId:e.tripId??'','ชื่อทริป':trip?.name??'',tripStartDate:trip?.startDate??'',
+    format:csvVersion,transactionId:e.id,categoryId:e.categoryId,subcategoryId:e.subcategoryId??'',paymentMethodId:e.paymentMethodId??'',
+    replacesIncome:e.replacesIncome??'',slipHash:e.slipHash??'',slipTime:e.slipTime??'',
+  }
+}
 export function csvText(entries:Entry[],workspace:Workspace){
   // Escape literal apostrophes too, so reversing the Excel protection is unambiguous.
   const cell=(value:string)=>'"'+value.replace(/^(?:'|[\s\uFEFF]*[=+@-])/,match=>"'"+match).replace(/"/g,'""')+'"'
   const lines=[csvColumns.map(cell).join(',')]
   for(const e of entries){
     if(e.deletedAt)continue
-    const cat=workspace.categories.items.find(c=>c.id===e.categoryId),method=workspace.methods.items.find(m=>m.id===e.paymentMethodId)
-    const trip=workspace.trips.items.find(t=>t.id===e.tripId)
-    const row:CsvRecord={
-      'วันที่ (ค.ศ.)':e.date,'รายการ':e.title,'ประเภท':e.type==='income'?'รายรับ':'รายจ่าย',
-      'หมวดหมู่':cat?.name??e.categoryId,'หมวดหมู่ย่อย':cat?.children.find(c=>c.id===e.subcategoryId)?.name??'',
-      'จำนวนเงิน (บาท)':minorInput(e.amountMinor),'สถานะ':e.status==='settled'?'เสร็จสิ้น':'รอดำเนินการ',
-      'วิธีชำระ':method?.name??'','หมายเหตุ':e.note,'ลักษณะกระแสเงินสด':e.treatment,
-      'รหัสแผน':e.occurrenceId??e.originPlanId??e.planId??e.statementId??'','บัตรเครดิต':e.cardId?method?.name??e.cardId:'','วันครบกำหนดบัตร':e.cardDue??'',
-      tripId:e.tripId??'','ชื่อทริป':trip?.name??'',tripStartDate:trip?.startDate??'',
-      format:csvVersion,transactionId:e.id,categoryId:e.categoryId,subcategoryId:e.subcategoryId??'',paymentMethodId:e.paymentMethodId??'',
-      replacesIncome:e.replacesIncome??'',slipHash:e.slipHash??'',slipTime:e.slipTime??'',
-    }
+    const row=transactionCsvRecord(e,workspace)
     lines.push(csvColumns.map(key=>cell(row[key])).join(','))
   }
   return '\uFEFF'+lines.join('\r\n')

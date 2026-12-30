@@ -29,6 +29,7 @@ dist-ssr
 *.csv
 *.backup.json
 /backups/
+/scripts/review-bank-statement.mjs
 .env
 .env.*
 !.env.example

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { money, parseMinor } from '../../lib/money'
 import { dateLabel } from '../../lib/dates'
 import { cashTotals, isoDate, sumMinor } from '../transactions/domain'
-import type { Backup, DocumentRow, ImportRow } from './domain'
+import type { Backup, DocumentRow, ExistingCsvMode, ImportRow } from './domain'
 
 import { localTime } from './files'
 
@@ -31,6 +31,34 @@ export function ImportSummary({selected,total}:{selected:ImportRow[];total:numbe
   </div>
 }
 
+export function UpdateSummary({selected,total}:{selected:ImportRow[];total:number}){
+  const before=sumMinor(selected.map(row=>row.previousAmountMinor??0))
+  const after=sumMinor(selected.map(row=>row.fields?.amountMinor??0))
+  return <div className="data-stack">
+    <h3>เลือกอัปเดต {selected.length} จาก {total} แถว</h3>
+    <div className="data-impact" aria-live="polite">
+      <div><span>ยอดเดิมรวม</span><strong>{money(before)}</strong></div>
+      <div><span>ยอดใหม่รวม</span><strong>{money(after)}</strong></div>
+      <div><span>ส่วนต่าง</span><strong>{money(after-before)}</strong></div>
+    </div>
+  </div>
+}
+
+export function DeleteSummary({selected,total}:{selected:ImportRow[];total:number}){
+  const settled=selected.flatMap(row=>row.fields?.status==='settled'?[row.fields]:[])
+  const income=sumMinor(settled.filter(entry=>entry.type==='income').map(entry=>entry.amountMinor))
+  const expense=sumMinor(settled.filter(entry=>entry.type==='expense').map(entry=>entry.amountMinor))
+  return <div className="data-stack">
+    <h3>เลือกลบ {selected.length} จาก {total} แถว</h3>
+    <div className="data-impact" aria-live="polite">
+      <div><span>รายรับที่จะลบ</span><strong>{money(income)}</strong></div>
+      <div><span>รายจ่ายที่จะลบ</span><strong>{money(expense)}</strong></div>
+      <div><span>ผลต่อเงินสดสุทธิ</span><strong>{money(expense-income)}</strong></div>
+    </div>
+    <p className="small muted">คิดเฉพาะรับแล้วและจ่ายแล้ว · รอดำเนินการ {selected.length-settled.length} รายการ</p>
+  </div>
+}
+
 export function RestoreSummary({source,changes,compact}:{source:Backup;changes:DocumentRow[];compact:boolean}){
   const additions=new Set(changes.map(c=>c.path))
   const entries=source.transactions.filter(e=>additions.has('transactions/'+e.id))
@@ -54,7 +82,9 @@ export function RestoreSummary({source,changes,compact}:{source:Backup;changes:D
 }
 
 const pageSize=15
-export function ImportReview({rows,excluded,toggle}:{rows:ImportRow[];excluded:Set<number>;toggle:(row:number)=>void}){
+export function ImportReview({rows,excluded,toggle,mode='import'}:{rows:ImportRow[];excluded:Set<number>;toggle:(row:number)=>void;mode?:'import'|ExistingCsvMode}){
+  const updating=mode==='update',deleting=mode==='delete'
+  const action=deleting?'ลบ':updating?'อัปเดต':'นำเข้า'
   const [filter,setFilter]=useState('all')
   const [query,setQuery]=useState('')
   const [page,setPage]=useState(0)
@@ -73,7 +103,7 @@ export function ImportReview({rows,excluded,toggle}:{rows:ImportRow[];excluded:S
   const filtered=rows.filter(r=>{
     if(filter!=='all'&&selected(r)!==(filter==='selected'))return false
     const s=r.source
-    return !needle||[s.title,s.tripName,s.category,s.date,s.amount,s.row,r.issue,r.warning].join(' ').toLowerCase().includes(needle)
+    return !needle||[s.title,s.tripName,s.category,s.date,s.amount,s.row,r.issue,r.warning,mode!=='import'?r.id:''].join(' ').toLowerCase().includes(needle)
   })
   const pages=Math.ceil(filtered.length/pageSize)
   const index=Math.max(0,Math.min(page,pages-1))
@@ -83,7 +113,7 @@ export function ImportReview({rows,excluded,toggle}:{rows:ImportRow[];excluded:S
         <button key={id} type="button" aria-pressed={filter===id} onClick={()=>{setFilter(id);setPage(0)}}>{label} {count}</button>)}</div>
       <label className="data-search"><Search size={16}/><input type="search" aria-label="ค้นหาในไฟล์" placeholder="ค้นหารายการหรือเหตุผล" value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}}/></label>
     </div>
-    <p className="small muted">ยอดรวมทุกหน้าที่เลือก การค้นหาไม่เปลี่ยนยอด · ทริปใหม่จะสร้างพร้อมรายการที่เลือก</p>
+    <p className="small muted">{deleting?'ตรวจวันที่ ยอด และรหัส แล้วเลือกเฉพาะแถวที่ต้องการลบ':updating?'ตรวจยอดเดิมกับยอดใหม่ แล้วเลือกเฉพาะแถวที่ต้องการอัปเดต':'ยอดรวมทุกหน้าที่เลือก การค้นหาไม่เปลี่ยนยอด · ทริปใหม่จะสร้างพร้อมรายการที่เลือก'}</p>
     {!filtered.length&&<p role="status" className="data-empty">ไม่มีแถวที่ตรงกับตัวกรอง</p>}
     <div className="review-rows">
       {filtered.slice(index*pageSize,(index+1)*pageSize).map(r=>{
@@ -92,12 +122,15 @@ export function ImportReview({rows,excluded,toggle}:{rows:ImportRow[];excluded:S
         return <div key={s.row} className={'review-item'+(isSelected?'':' skipped')}>
           <div className="review-copy"><strong>{s.title||'ไม่มีชื่อรายการ'}</strong>
             <p>แถว {s.row} · {r.fields?dateLabel(r.fields.date):isoDate.safeParse(s.date).success?dateLabel(s.date):s.date} · {s.category}{s.tripName?' · '+s.tripName:''}</p>
+            {deleting&&r.id&&<p>รหัส {r.id}</p>}
           </div>
           <div className="review-amount">
-            <strong className={!isSelected?'':r.fields?.status==='pending'?'muted':r.fields?.type==='income'?'income-text':'expense-text'}>{displayAmount(r)}</strong>
+            {updating&&<p>เดิม {r.previousAmountMinor===undefined?'–':money(r.previousAmountMinor)}</p>}
+            {updating&&<p>ใหม่</p>}
+            <strong className={!isSelected?'':r.fields?.status==='pending'?'muted':r.fields?.type==='income'?'income-text':'expense-text'}>{deleting&&r.previousAmountMinor!==undefined?money(r.previousAmountMinor):displayAmount(r)}</strong>
             <p>{s.standard?.['ประเภท']??'รายจ่าย'} · {s.status}</p>
           </div>
-          {r.fields?<label className="checkline"><input type="checkbox" aria-label={'นำเข้าแถว '+s.row} checked={isSelected} onChange={()=>toggle(s.row)}/>{isSelected?'เลือกแล้ว':'ไม่เลือก'}</label>:<span className="tag pending-tag">ข้าม</span>}
+          {r.fields?<label className="checkline"><input type="checkbox" aria-label={action+'แถว '+s.row} checked={isSelected} onChange={()=>toggle(s.row)}/>{isSelected?'เลือกแล้ว':'ไม่เลือก'}</label>:<span className="tag pending-tag">ข้าม</span>}
           {(r.issue||r.warning)&&<p className="review-reason">{r.issue||r.warning}</p>}
         </div>
       })}

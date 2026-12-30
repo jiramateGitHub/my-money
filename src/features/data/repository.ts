@@ -6,8 +6,8 @@ import { parseWorkspace,seedWorkspace,financeSchema } from '../settings/schema'
 import type { Workspace,WorkspaceKey } from '../settings/schema'
 import { transactionSchema } from '../transactions/domain'
 import { planSchema,statementSchema,adjustmentSchema,paylaterBillSchema,scenarioSchema } from '../planning/domain'
-import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport,withImportedTrips,configAuditSchema } from './domain'
-import type { Backup,ConfigAudit,DocumentRow,ImportRow } from './domain'
+import { workspacePaths,groups,validateBackup,backupRows,canonical,previewImport,previewExistingChanges,withImportedTrips,configAuditSchema } from './domain'
+import type { Backup,ConfigAudit,DocumentRow,ExistingCsvMode,ImportRow } from './domain'
 const root=(uid:string,path:string)=>'users/'+uid+(path?'/'+path:'')
 async function all(uid:string,path:string){
  const db=ownerDb(uid),ref=collection(db,root(uid,path)),rows:QueryDocumentSnapshot[]=[]
@@ -196,6 +196,42 @@ export async function importRows(uid:string,rows:ImportRow[],ws:Workspace,progre
    return {n:batch.length,trips:added?{...nextTrips,revision:trips.revision+1}:trips,added}
   })
   trips=written.trips;done+=written.n;measure('import',0,0,written.n+Number(written.added));progress(i+batch.length,valid.length)
+ }
+ return done
+}
+
+export async function applyExistingChanges(uid:string,operation:ExistingCsvMode,selected:ImportRow[],progress:(done:number,total:number)=>void,reviewed:Backup){
+ const current=await readBackup(uid)
+ assertReviewed(current,reviewed)
+ const rechecked=previewExistingChanges(selected.map(row=>row.source),current.workspace,current.transactions,operation)
+ const deleting=operation==='delete'
+ const stale='รายการเปลี่ยนหลังเปิดตัวอย่าง กรุณาตรวจ'+(deleting?'รายการที่จะลบ':'ยอดเดิมและยอดใหม่')+'อีกครั้ง'
+ const originals=new Map(current.transactions.map(entry=>[entry.id,entry]))
+ const changes=rechecked.map((row,i)=>{
+  const original=originals.get(row.id), previous=selected[i]
+  if(!original||!row.fields||previous.operation!==operation||row.id!==previous.id||original.amountMinor!==previous.previousAmountMinor||!equal(row.fields,previous.fields))throw Error(stale)
+  return {original,amountMinor:row.fields.amountMinor}
+ })
+ const db=ownerDb(uid)
+ let done=0
+ for(let i=0;i<changes.length;i+=100){
+  const batch=changes.slice(i,i+100)
+  await runTransaction(db,async tx=>{
+   const refs=batch.map(({original})=>doc(db,root(uid,'transactions/'+original.id)))
+   const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)))
+   const scope=deleting?'CSV soft delete':'CSV amount update'
+   measure(scope,refs.length,refs.length)
+   for(const [j,snapshot] of snapshots.entries()){
+    if(!snapshot.exists()||!equal(transactionSchema.parse({...snapshot.data(),id:snapshot.id}),batch[j].original))throw Error(stale)
+   }
+   batch.forEach(({original,amountMinor},j)=>{
+    const patch=deleting?{deletedAt:serverTimestamp(),planningRelevant:false}:{amountMinor}
+    tx.update(refs[j],{...patch,revision:original.revision+1,updatedAt:serverTimestamp()})
+   })
+  })
+  done+=batch.length
+  measure(deleting?'CSV soft delete':'CSV amount update',0,0,batch.length)
+  progress(done,changes.length)
  }
  return done
 }

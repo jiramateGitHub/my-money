@@ -93,7 +93,12 @@ const contract={...planning.plans[0],terms:{...planning.plans[0].terms,originTra
 function Harness(){
   const view=new URLSearchParams(location.search).get('view')??'expense'
   const [notice,setNotice]=useState('')
-  const [committed,setCommitted]=useState<Entry[]>([])
+  const updateFixture=location.search.includes('update=1')
+  const [committed,setCommitted]=useState<Entry[]>(()=>updateFixture?[1,2].map((index):Entry=>({
+    ...historyData.entries[0],id:'salary-'+index,title:'เงินเดือน',type:'income',categoryId:'salary',paymentMethodId:null,
+    date:'2025-0'+index+'-28',month:'2025-0'+index,amountMinor:index===1?3200050:3400000,
+    occurrenceId:null,replacesIncome:'salary',planningRelevant:true,
+  })):[])
   const events=useMemo(()=>buildOccurrences(planning,workspace,today),[ ])
   return <main className="page-content">
     <p className="small muted">ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง</p>
@@ -112,7 +117,7 @@ function Harness(){
     {(view==='reports'||csvReports)&&<ReportsPage uid="test" workspace={workspace}/>}
     {view==='csv-import'&&<DataPanel uid="test" workspace={workspace} operations={{
       readBackup:async()=>({format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,planning:emptyPlanning(),transactions:committed}),
-      loadMonth:async()=>[historyData.entries[0]],
+      loadMonth:async()=>updateFixture?committed:[historyData.entries[0]],
       importRows:async(_,rows)=>{
         if(location.search.includes('interrupt=1')&&!committed.length){
           const first=rows[0]
@@ -120,6 +125,16 @@ function Harness(){
           throw Error('จำลองการเชื่อมต่อหลุด')
         }
         setNotice('บันทึกจำลอง '+rows.length)
+        return rows.length
+      },
+      applyExistingChanges:async(_,mode,rows)=>{
+        const amounts=new Map(rows.map(row=>[row.id,row.fields!.amountMinor]))
+        setCommitted(entries=>entries.map(entry=>{
+          const amountMinor=amounts.get(entry.id)
+          if(amountMinor===undefined)return entry
+          return mode==='delete'?{...entry,deletedAt:auditNew().updatedAt,planningRelevant:false}:{...entry,amountMinor}
+        }))
+        setNotice((mode==='delete'?'ลบจำลอง ':'อัปเดตจำลอง ')+rows.length)
         return rows.length
       },
       restoreBackup:async()=>{setNotice('กู้คืนจำลอง');return 1},

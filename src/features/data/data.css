@@ -8,6 +8,7 @@
 .data-option.csv h3 span { background:var(--success-bg); }
 .data-option>div { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto; }
 .data-option .button { font-size:.86rem;padding:8px 5px;gap:5px;min-width:0; }
+.data-option .data-existing { grid-column:1/-1; }
 .data-center>.small { margin:0; }
 @container (min-width: 640px) {
  .data-options,.data-mapping { grid-template-columns:repeat(2,minmax(0,1fr)); }

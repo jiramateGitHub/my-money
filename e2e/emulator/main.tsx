@@ -102,6 +102,15 @@ async function start(){
   sampleCsv(){
    return csvText([entry(600),{...entry(601),type:'income',categoryId:'extra'}],workspace)
   },
+  async sampleExistingCsv(amountDelta:number){
+   const data=await readBackup(uid)
+   const rows=['income','qa-0001'].map(id=>{
+    const original=data.transactions.find(entry=>entry.id===id)
+    if(!original)throw Error('Missing amount update fixture')
+    return {...original,amountMinor:original.amountMinor+amountDelta}
+   })
+   return csvText(rows,data.workspace)
+  },
   async prepare(id:string){
    const reviewed=await readBackup(uid)
    const candidate={...entry(500),id,slipHash:'c'.repeat(64),slipTime:'12:15'}
