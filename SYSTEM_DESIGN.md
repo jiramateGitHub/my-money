@@ -126,9 +126,11 @@ Email/password login, logout, password reset ผ่าน Firebase, auth loading
 
 รองรับ recurring, one-time, debt/installment; 0%, fixed payment, flat rate, reducing balance, custom schedule; down payment, prior paid count, สูงสุด 60 งวดตาม Prototype. Full/partial payment, link existing or create one, reschedule cash preparation โดยไม่เปลี่ยน contractual due, finalize estimated bill, pause/cancel ตาม effective date. Simulation เปรียบเทียบก่อน/หลัง จำนวนเดือนติดลบ/ต่ำกว่าเป้า; save plan เมื่อผู้ใช้ยืนยันเท่านั้น
 
+ส่วนรายรับจริงย้อนหลังเลือกปี ค.ศ. และโหลดบัญชีรับจ่ายของเดือนที่ผ่านมาตามเวลาประเทศไทยเมื่อเปิดดู ใช้ยอดรับแล้วไม่รวมเงินกู้ได้แม้ไม่มีประวัติตั้งค่าเดือนนั้น ส่วนประมาณการเริ่มจากเดือนปัจจุบันและรวมยอดรับแล้วกับรายรับที่ยังคาดว่าจะได้รับ
+
 ### 3.5 Reports
 
-Cash summary, pending แยก, expense by category ไม่ double count บัตร, monthly cash flow, month comparison เมื่อมีข้อมูล, รายละเอียด principal/interest/fee/recurring/planned vs actual พับได้. CSV export ตามช่วงที่เลือก. ไม่สร้าง BI เพิ่ม
+Cash summary, pending แยก, expense by category ไม่ double count บัตร, monthly cash flow, month comparison เมื่อมีข้อมูล, รายละเอียด principal/interest/fee/recurring/planned vs actual พับได้. เลือกรายเดือน ทั้งปีตามปี ค.ศ. (1 ม.ค.–31 ธ.ค. ตามเวลาไทย) หรือกำหนดช่วงเอง CSV export ตามช่วงที่เลือก
 
 ### 3.6 Settings
 

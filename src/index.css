@@ -771,7 +771,11 @@ strong { font-weight:650; }
   .plan-due-workspace:not(:has(.plan-event)) .plan-upcoming { grid-column:1/-1; }
 }
 
-/* Report presets must wrap on narrow screens without hiding the selected range. */
+/* Keep year entry and shortcuts usable on narrow screens. */
+.year-picker { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;width:min(100%,260px); }
+.year-picker .button { min-height:var(--input-height); }
+.report-period-options { display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px; }
+.report-period-panel .period-presets .button { padding-inline:var(--space-2); }
 .report-period-panel .filter-footer { flex-wrap:wrap;justify-content:flex-start; }
 .report-period-panel .filter-footer p { flex:1 1 auto; }
 @container page (min-width:641px) and (max-width:760px) {

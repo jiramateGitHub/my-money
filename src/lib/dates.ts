@@ -11,6 +11,7 @@ export function bangkokToday(now = new Date()): string {
 }
 export const currentMonth = () => bangkokToday().slice(0, 7)
 export const monthLabel = (month: string) => thaiMonth.format(new Date(month+'-01T00:00:00Z'))
+export const yearRange = (year: string) => ({start:year+'-01-01',end:year+'-12-31'})
 export function shiftMonth(month:string,offset:number):string {
   const [year,m]=month.split('-').map(Number)
   const date=new Date(0);date.setUTCFullYear(year,m-1+offset,1)

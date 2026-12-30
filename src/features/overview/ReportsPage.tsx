@@ -1,12 +1,12 @@
-import { PeriodPresets } from '../../components/PeriodPresets'
 import { useState,useMemo } from 'react'
 import { useIsFetching } from '@tanstack/react-query'
 import { Download,ChevronLeft,ChevronRight } from 'lucide-react'
-import { currentMonth,bangkokToday,dateAt,dateLabel,monthLabel,shiftMonth } from '../../lib/dates'
+import { bangkokToday,dateAt,dateLabel,monthLabel,shiftMonth,yearRange } from '../../lib/dates'
 import { money } from '../../lib/money'
 import { dataError } from '../../lib/errors'
 import { queryClient } from '../../lib/queryClient'
 import { DatePicker } from '../../components/DatePicker'
+import { YearPicker } from '../../components/YearPicker'
 import { cashTotals,monthsInRange,sortEntries } from '../transactions/domain'
 import { downloadTransactionsCsv } from '../data/files'
 import { tripTransactionsScope } from '../transactions/repository'
@@ -17,12 +17,15 @@ import { TripInsights } from './TripInsightsPanel'
 import { reportModel } from './report'
 import { CashSummary,LoadState,RefreshAction,MetricsPanel } from './OverviewUI'
 const rangeOf=(month:string)=>({start:month+'-01',end:dateAt(month,31)})
+const periodModes=[['month','รายเดือน'],['year','ทั้งปี'],['custom','กำหนดช่วง']] as const
+type PeriodMode=typeof periodModes[number][0]
 export default function ReportsPage({uid,workspace}:{uid:string;workspace:Workspace}){
- const current=currentMonth(),today=bangkokToday()
+ const today=bangkokToday(),current=today.slice(0,7),currentYear=today.slice(0,4),previousMonth=shiftMonth(current,-1)
  const [view,setView]=useState('ค่าใช้จ่าย')
+ const [mode,setMode]=useState<PeriodMode>('month')
+ const [month,setMonth]=useState(current)
  const [period,setPeriod]=useState(()=>rangeOf(current))
  const [draft,setDraft]=useState(period)
- const [custom,setCustom]=useState(false)
  const [issue,setIssue]=useState('')
  const [csvError,setCsvError]=useState('')
  const months=useMemo(()=>monthsInRange(period.start,period.end),[period])
@@ -36,12 +39,24 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  const computed=useMemo(()=>{
   try{
    if(!data.complete||!data.planning)return {model:null,error:null}
-   const events=buildOccurrences(data.planning,workspace,today,[months.at(-1)!,shiftMonth(currentMonth(),12)].sort().at(-1))
+   const events=buildOccurrences(data.planning,workspace,today,[months.at(-1)!,shiftMonth(current,12)].sort().at(-1))
    return {events,model:reportModel(data.entries,data.planning,events,period.start,period.end,today),error:null}
   }catch(error){return {model:null,error}}
- },[data.complete,data.planning,data.entries,workspace,today,months,period])
+ },[data.complete,data.planning,data.entries,workspace,today,current,months,period])
  const model=computed.model
- function choose(month:string){const range=rangeOf(month);setPeriod(range);setDraft(range);setCustom(false);setIssue('')}
+ function chooseMonth(next:string){setMonth(next);setPeriod(rangeOf(next))}
+ function chooseYear(year:string){setPeriod(yearRange(year))}
+ function chooseMode(next:PeriodMode){
+  if(next===mode)return
+  if(next==='month')chooseMonth(month)
+  if(next==='year')chooseYear(period.start.slice(0,4))
+  if(next==='custom')setDraft(period)
+  setMode(next);setIssue('')
+ }
+ function compareMonths(){
+  const range={start:previousMonth+'-01',end:dateAt(current,31)}
+  setPeriod(range);setDraft(range);setMode('custom');setIssue('')
+ }
  function apply(){try{if(monthsInRange(draft.start,draft.end).length>12)throw Error('เลือกช่วงไม่เกิน 12 เดือนต่อครั้ง');setPeriod({...draft});setIssue('')}catch(e){setIssue(dataError(e))}}
  const filtered=data.entries.filter(e=>!e.deletedAt&&e.date>=period.start&&e.date<=period.end)
  const monthly=months.map(month=>({month,...cashTotals(filtered.filter(e=>e.month===month),today)}))
@@ -54,9 +69,17 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
  <header className="page-heading section-banner reports-heading"><div><h1>รายงานการเงิน</h1><p>กระแสเงินสด ค่าใช้จ่าย และยอดชำระตามแผน</p></div><button className="button" disabled={!model||!filtered.length||data.fetching} onClick={download}><Download size={17}/>CSV</button></header>
  {csvError&&<p role="alert" className="error-text">{csvError}</p>}
  <div className="report-switch" role="group" aria-label="เลือกรายงาน">{['ค่าใช้จ่าย','กระแสเงินสด','ทริป','หนี้และบัตร'].map(name=><button type="button" key={name} aria-pressed={view===name} onClick={()=>setView(name)}>{name}</button>)}</div>
- <section className="panel ledger-filter-panel report-period-panel"><div className="ledger-period"><div className="month-navigation"><button className="icon-button" aria-label="เดือนก่อนหน้า" onClick={()=>choose(shiftMonth(period.start.slice(0,7),-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={period.start.slice(0,7)} onChange={choose}/><button className="icon-button" aria-label="เดือนถัดไป" onClick={()=>choose(shiftMonth(period.start.slice(0,7),1))}><ChevronRight size={19}/></button></div><PeriodPresets current={current} selected={period.start.slice(0,7)} custom={custom} onMonth={choose} onCustom={()=>setCustom(true)}/></div>
- {custom&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={draft.start} onChange={start=>setDraft(old=>({...old,start}))}/><DatePicker label="ถึง" value={draft.end} onChange={end=>setDraft(old=>({...old,end}))}/><button className="button primary" onClick={apply}>ใช้ช่วงนี้</button>{issue&&<p className="error-text" role="alert">{issue}</p>}</div>}
- <div className="filter-footer"><p className="small muted">{dateLabel(period.start)} – {dateLabel(period.end)}</p><RefreshAction updatedAt={data.updatedAt} fetching={data.fetching||tripFetching} refresh={refresh}/><button className="button ghost compact" onClick={()=>{const year=current.slice(0,4),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีนี้</button><button className="button ghost compact" onClick={()=>{const year=String(Number(current.slice(0,4))-1),range={start:year+'-01-01',end:year+'-12-31'};setPeriod(range);setDraft(range);setCustom(true)}}>ปีก่อน</button><button className="button ghost compact" onClick={()=>{const range={start:shiftMonth(current,-1)+'-01',end:dateAt(current,31)};setPeriod(range);setDraft(range);setCustom(true)}}>เปรียบเทียบ 2 เดือน</button></div></section>
+ <section className="panel ledger-filter-panel report-period-panel">
+ <div className="period-presets" role="group" aria-label="ช่วงเวลารายงาน">
+  {periodModes.map(([value,label])=><button type="button" className="button compact" key={value} aria-pressed={mode===value} onClick={()=>chooseMode(value)}>{label}</button>)}
+ </div>
+ {mode==='month'&&<div className="report-period-options">
+  <div className="month-navigation"><button type="button" className="icon-button" aria-label="เดือนก่อนหน้า" disabled={month==='1900-01'} onClick={()=>chooseMonth(shiftMonth(month,-1))}><ChevronLeft size={19}/></button><DatePicker label="เดือน" mode="month" value={month} onChange={chooseMonth}/><button type="button" className="icon-button" aria-label="เดือนถัดไป" disabled={month==='9999-12'} onClick={()=>chooseMonth(shiftMonth(month,1))}><ChevronRight size={19}/></button></div>
+  <div className="period-presets"><button type="button" className="button compact" aria-pressed={month===current} onClick={()=>chooseMonth(current)}>เดือนนี้</button><button type="button" className="button compact" aria-pressed={month===previousMonth} onClick={()=>chooseMonth(previousMonth)}>เดือนก่อน</button></div>
+ </div>}
+ {mode==='year'&&<div className="report-period-options"><YearPicker value={period.start.slice(0,4)} onChange={chooseYear}/><div className="period-presets"><button type="button" className="button compact" onClick={()=>chooseYear(currentYear)}>ปีนี้</button><button type="button" className="button compact" onClick={()=>chooseYear(String(Number(currentYear)-1))}>ปีก่อน</button></div></div>}
+ {mode==='custom'&&<div className="custom-range"><DatePicker label="ตั้งแต่" value={draft.start} onChange={start=>setDraft(old=>({...old,start}))}/><DatePicker label="ถึง" value={draft.end} onChange={end=>setDraft(old=>({...old,end}))}/><button className="button primary" onClick={apply}>ใช้ช่วงนี้</button>{issue&&<p className="error-text" role="alert">{issue}</p>}</div>}
+ <div className="filter-footer"><p className="small muted">{dateLabel(period.start)} – {dateLabel(period.end)}</p><RefreshAction updatedAt={data.updatedAt} fetching={data.fetching||tripFetching} refresh={refresh}/><button type="button" className="button ghost compact" onClick={compareMonths}>เปรียบเทียบ 2 เดือน</button></div></section>
  {!model?<LoadState error={computed.error??data.error} loaded={data.loaded} total={months.length} refresh={data.refresh} fetching={data.fetching}/>:<>
  {view==='กระแสเงินสด'&&!filtered.length&&<p className="notice" role="status">ไม่มีรายการรับจ่ายในช่วงนี้ ลองเลือกเดือนหรือช่วงวันที่อื่น</p>}
  {view==='กระแสเงินสด'&&<CashSummary earned={model.actualEarned} out={model.cashOut} net={model.net}/>}
@@ -67,7 +90,7 @@ export default function ReportsPage({uid,workspace}:{uid:string;workspace:Worksp
    {model.consumption>0&&<SpendingRing categories={categories} total={model.consumption}/>}
    <div><p className="small muted">รวมค่าใช้จ่าย</p><strong className="report-total">{money(model.consumption)}</strong></div>
  </div>{categories.map(g=><div className="category-breakdown" key={g.id}><span>{g.icon} {g.name}</span><strong>{money(g.amount)}</strong><progress aria-label={g.name} style={{color:g.color}} max={model.consumption||1} value={g.amount}/></div>)}{!model.categories.size&&<p className="small muted">ยังไม่มีค่าใช้จ่ายที่จำแนกได้ในช่วงนี้ ลองเลือกช่วงวันที่อื่น</p>}<p className="small muted">ซื้อบัตรนับเมื่อซื้อ ไม่คิดซ้ำเมื่อจ่ายใบแจ้งยอด</p></section>}
- {view==='กระแสเงินสด'&&<section className="panel"><h2>กระแสเงินสดรายเดือน</h2><p className="small muted table-scroll-hint">เลื่อนแนวนอนหากเห็นยอดไม่ครบ</p><div className="schedule-scroll report-table" tabIndex={0} role="region" aria-label="กระแสเงินสดรายเดือน"><table aria-label="กระแสเงินสดรายเดือน"><thead><tr><th scope="col">เดือน</th><th scope="col">เงินเข้า</th><th scope="col">เงินออก</th><th scope="col">สุทธิ</th></tr></thead><tbody>{monthly.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td>{money(m.cashIn)}</td><td>{money(m.cashOut)}</td><td className={m.cashIn<m.cashOut?'expense-text':'income-text'}>{money(m.cashIn-m.cashOut)}</td></tr>)}</tbody></table></div>
+ {view==='กระแสเงินสด'&&<section className="panel"><h2>กระแสเงินสดรายเดือน</h2><p className="small muted table-scroll-hint">เลื่อนแนวนอนหากเห็นยอดไม่ครบ</p><div className="schedule-scroll report-table" tabIndex={0} role="region" aria-label="กระแสเงินสดรายเดือน"><table aria-label="กระแสเงินสดรายเดือน"><thead><tr><th scope="col">เดือน</th><th scope="col">เงินเข้า</th><th scope="col">เงินออก</th><th scope="col">สุทธิ</th></tr></thead><tbody>{monthly.map(m=><tr key={m.month}><td>{monthLabel(m.month)}</td><td>{money(m.cashIn)}</td><td>{money(m.cashOut)}</td><td className={m.cashIn<m.cashOut?'expense-text':'income-text'}>{money(m.cashIn-m.cashOut)}</td></tr>)}</tbody>{mode==='year'&&<tfoot><tr><th scope="row">รวมทั้งปี</th><td>{money(model.cashIn)}</td><td>{money(model.cashOut)}</td><td className={model.net<0?'expense-text':'income-text'}>{money(model.net)}</td></tr></tfoot>}</table></div>
  {last&&prior&&<div className="report-comparison"><h3>เทียบ {monthLabel(last.month)} กับ {monthLabel(prior.month)}</h3><p className="small muted">ตามช่วงวันที่ที่เลือก (เดือนที่ไม่เต็มเดือนอาจเทียบกันไม่ได้)</p><dl className="summary-list">{[['รายรับจริง',last.actualEarned-prior.actualEarned],['เงินออกจริง',last.cashOut-prior.cashOut],['เงินสดสุทธิ',last.cashIn-last.cashOut-prior.cashIn+prior.cashOut]].map(([label,v])=><div key={label}><dt>{label}</dt><dd>{Number(v)>0?'+':''}{money(Number(v))}</dd></div>)}</dl></div>}</section>}
  </>}
  {view==='ทริป'&&<TripInsights planning={data.planning} events={computed.events} uid={uid} period={period} entries={data.complete?filtered:null} workspace={workspace} today={today}/>}

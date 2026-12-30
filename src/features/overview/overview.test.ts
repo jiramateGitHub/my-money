@@ -9,7 +9,7 @@ import type { Entry } from '../transactions/domain'
 import { reportModel } from './report'
 import { dashboardMetrics } from './metrics'
 import { tripSummary } from './tripInsights'
-import { refetchInvalidated } from './useFinancialData'
+import { refetchInvalidated } from '../transactions/useMonthlyEntries'
 
 const today='2026-06-26'
 const ws=seedWorkspace('2026-06')

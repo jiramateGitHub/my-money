@@ -18,6 +18,7 @@ import { DebtPanel, UpcomingPanel } from '../src/features/transactions/Obligatio
 import { emptyPlanning, buildOccurrences, auditNew, makeSchedule } from '../src/features/planning/domain'
 import { WhatIfEditor } from '../src/features/planning/WhatIfEditor'
 import { bangkokToday,shiftMonth } from '../src/lib/dates'
+import { seedRestored2026 } from './restored2026'
 
 const today=bangkokToday()
 const workspace=seedWorkspace(today.slice(0,7))
@@ -89,6 +90,7 @@ if(calendar||csvReports){
     {...base,id:'later',title:'ค่าน้ำ',status:'pending',amountMinor:50000},
   ])
 }
+if(new URLSearchParams(location.search).has('restored2026'))seedRestored2026(client,workspace,today)
 const contract={...planning.plans[0],terms:{...planning.plans[0].terms,originTransactionId:'buy',feeSettlement:'withheld' as const,explicitFeeMinor:50000}}
 function Harness(){
   const view=new URLSearchParams(location.search).get('view')??'expense'

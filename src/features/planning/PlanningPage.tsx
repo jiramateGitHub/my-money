@@ -16,6 +16,7 @@ import type { Occurrence,Scenario } from './domain'
 import { loadPlanning,planningKey } from './repository'
 import { applyScenario,validatedScenario,scenarioProceeds,deleteScenario,loadScenarios,saveScenario,scenariosKey } from './scenarios'
 import { WhatIfEditor } from './WhatIfEditor'
+import { IncomeHistory } from './IncomeHistory'
 
 export default function PlanningPage({uid,workspace}:{uid:string;workspace:Workspace}){
   const today=bangkokToday()
@@ -97,11 +98,12 @@ export default function PlanningPage({uid,workspace}:{uid:string;workspace:Works
     {error&&<p role="alert" className="error-text">{error}</p>}
     {notice&&<p className="success-text" role="status">{notice}</p>}
     <p className="notice">การชำระจริง ยอดบิล Pay Later และการจัดการหนี้ทำได้จากหน้าบัญชีรับจ่าย หน้านี้ใช้ดูประมาณการและทดลองแผน</p>
+    <IncomeHistory uid={uid} today={today}/>
     <section className="panel"><div className="panel-head"><h2>ประมาณการจากข้อมูลจริง</h2><button type="button" className="button compact" onClick={()=>setHorizon(horizon===6?12:6)}>{horizon===6?'ดู 12 เดือน':'ดู 6 เดือน'}</button></div>
       <p className="small muted">เลือกเดือนเพื่อดูรายการและงวดผ่อน · เงินเหลือไม่รวมเงินกู้</p>
       {baseline.map((row,i)=><details className="fc-month" key={row.month}>
         <summary><span><strong>{monthLabel(row.month)}</strong><Ending row={row}/></span>
-          <span>รายรับ <b>{money(row.income)}</b></span>
+          <span>รายรับคาดการณ์ <b>{money(row.income)}</b></span>
           <span>เงินออก <b>{money(row.out)}</b></span>
           <span>เงินเหลือ <b className={row.remaining<0?'expense-text':''}>{money(row.remaining)}</b></span>
         </summary>
