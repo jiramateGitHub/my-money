@@ -96,6 +96,49 @@ test('large text leaves room for the last action, account details and forced col
   await expect(mobile(page).locator('[aria-current=page]')).toHaveCSS('text-decoration-line','underline')
 })
 
+test('settings shortcuts fit large Thai text and move keyboard focus clear of navigation',async({page})=>{
+  await page.setViewportSize({width:320,height:568})
+  await page.goto(url+'settings')
+  const shortcuts=page.getByRole('navigation',{name:'ไปยังส่วนตั้งค่า'})
+  await shortcuts.waitFor()
+  await page.evaluate(async()=>{
+    document.documentElement.style.fontSize='200%'
+    await document.fonts.ready
+  })
+  const buttons=shortcuts.getByRole('button')
+  await expect(buttons).toHaveCount(6)
+  expect(await buttons.evaluateAll(items=>items.every(b=>b.scrollWidth<=b.clientWidth&&b.clientHeight>=44))).toBe(true)
+  await shortcuts.getByRole('button',{name:'งบประมาณ'}).press('Enter')
+  const heading=page.locator('#budget')
+  await expect(heading).toBeFocused()
+  await expect.poll(()=>heading.evaluate(h=>{
+    const rect=h.getBoundingClientRect()
+    return rect.top>document.querySelector('.topbar')!.getBoundingClientRect().bottom&&
+      rect.bottom<document.querySelector('.bottom-nav')!.getBoundingClientRect().top
+  })).toBe(true)
+  await page.locator('.settings-return').press('Enter')
+  await expect(page.locator('#settings-top')).toBeFocused()
+})
+
+test('forecast links identify entries and amounts reflow on narrow screens',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-31T05:00:00Z'))
+  await page.setViewportSize({width:320,height:568})
+  await page.goto('/e2e/harness.html?view=shell&restored2026#/planning')
+  const month=page.locator('.fc-month').first()
+  await month.locator('summary').first().press('Enter')
+  await month.locator('summary').filter({hasText:'รับแล้ว'}).press('Enter')
+  const link=month.getByRole('link',{name:'จัดการรายการ เงินเดือนทดสอบ'})
+  await page.keyboard.press('Tab')
+  await expect(link).toBeFocused()
+  expect(await link.evaluate(a=>a.offsetHeight>=44&&a.offsetWidth>=44)).toBe(true)
+  await page.evaluate(()=>{document.documentElement.style.fontSize='200%'})
+  const amount=month.locator('.fc-line').filter({has:page.getByRole('link',{name:'จัดการรายการ เงินเดือนทดสอบ'})}).locator('strong')
+  await expect(amount).toHaveText('฿38,482.57')
+  expect(await amount.evaluate(el=>el.offsetHeight<=Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true)
+  await link.press('Enter')
+  await expect(page).toHaveURL(/transactions\?entry=test-salary-11/)
+})
+
 test('short landscape shows the selected entry type and the focused amount',async({page})=>{
   await page.setViewportSize({width:568,height:320})
   await page.goto(url)

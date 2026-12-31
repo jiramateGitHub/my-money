@@ -1,6 +1,10 @@
 import { test,expect } from '@playwright/test'
 
+// The fixture's first phone installment and SPayLater bill fall in January 2027.
+const beforeJanuaryBills=new Date('2026-12-31T05:00:00Z')
+
 test('one set of payment actions, mobile month, preview and partial payment',async({page})=>{
+  await page.clock.setFixedTime(beforeJanuaryBills)
   await page.goto('/e2e/harness.html?view=history')
   const month=page.locator('.plan-period .date-field button').first()
   await expect(month).toBeVisible()
@@ -68,6 +72,7 @@ test('switching scenarios preserves purchase details and guards dismissal',async
 })
 
 test('forecast comparison receives focus and restores its trigger',async({page})=>{
+  await page.clock.setFixedTime(beforeJanuaryBills)
   await page.goto('/e2e/harness.html?view=drill')
   await expect(page.locator('.fc-low')).toContainText('8,750.00')
   const trigger=page.getByRole('button',{name:'เปรียบเทียบ'}).first()

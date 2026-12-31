@@ -580,7 +580,11 @@ Desktop sidebar/topbar, mobile bottom nav + add action; Reports accessible via S
 
 Route changes update the document title and focus the main landmark. Selecting the active menu returns to the top without clearing filters. Query-only changes keep focus management with the editor. Reserve the measured mobile navigation height, including the safe area. Account identity is available from the header by touch or keyboard.
 
+Settings shortcuts reflow with text size. Keyboard activation focuses the destination heading below the sticky header. Forecast links include the item name in their accessible name. Forecast actions use the shared 44px minimum target. Allow amounts to move to a separate line on narrow layouts before breaking digits.
+
 ### 11.3 Shared controls & states
+
+Use the shared RefreshButton for overview, reports, ledger and settings. Pending reads disable refresh and show an hourglass even with reduced motion. The primary report view stays filled and selected period controls use an outline. Editor saves announce progress, lock repeat submissions and keep the draft on failure. Retry from the same form after reviewing the focused error.
 
 Searchable dropdown/autocomplete Thai/English, arrow/Enter/Escape, focus restore, empty state, ARIA and overlay positioning. Date/month picker Thai Gregorian year, min/max, keyboard/manual, real today. Native controls where suitable; shared component once. Form progressive disclosure, validation close to field, double-submit disabled, destructive confirm. Loading/empty/error distinct, toast only after successful commit. Chart accessible textual summary, negative values and target visible. Keyboard focus, reduced motion, touch QA
 
@@ -643,6 +647,14 @@ CSV scoped complete data, UTF-8 BOM if useful for Thai Excel, quote fields and n
 
 ### 14.1 Lean strategy
 
+Phase 9.3–9.5 review (2027-01-01). Compare the synthetic shell at 390 and 1366px with the clock fixed at 2026-12-31 noon in Bangkok. Check all five routes at 100%, 125%, 150% and 200% text. The expense fixture with `state=retry-save` holds the first write until `finish-test-save`, then simulates a network failure. The second attempt succeeds locally. Settings with `state=refreshing` exercises the disabled controls.
+
+Hallmark static app scan of `src` with the modern-minimal genre. Direct CSS color findings fell from 57 to 0. Review the remaining findings by purpose.
+
+- 16 FAIL. Keep date ranges and compact Thai separators (19, 63), category defaults stored as emoji (30a), settings landmark headings (54) and the scalable trip margin (24a). The five stylesheet stamp notices (20) are tool metadata. Modal scroll locking (34), native disabled controls with explicit colors and cursor (39a), and sticky controls in distinct scrolling areas (56) need behavioral checks when layouts change.
+- 233 REFLEX. Preserve intentional spacing outside the 4px scale (24b) and file type emphasis in data tools (38iii). These are review prompts, not a reason to resize all controls.
+- 12 WARN. Retain wrapping for long Thai actions, shared button sizing, secondary actions, the trip marker and popup edges. Check heading balance and inherited tabular figures in the rendered UI. Do not suppress findings or change stored category and payment colors.
+
 - Run `npx playwright install --with-deps --only-shell chromium` once after installing dependencies, then `npm run test:e2e`. The Pages workflow runs the Chromium suite after unit tests and before the Firebase-configured build on pushes to main and manual runs. A failed test blocks deployment. CI runs two workers against the isolated Vite harness on port 4174 with synthetic data and no Vite environment files. Local runs can opt into an existing dev server on port 3000 with `E2E_USE_DEV=1`. The Firestore emulator suite remains a separate check.
 
 - `npm run test:emulator` runs the isolated data-management browser suite. Prerequisites are Java 21 (PATH or JAVA_HOME), Playwright Chromium and a local Firestore emulator JAR (set FIRESTORE_EMULATOR_JAR or place cloud-firestore-emulator-v1.22.0.jar in node_modules/.cache/money-emulator). The Windows runner also recognizes the portable Temurin 21.0.13.1+2 JRE in this cache. Runtime downloads and private data are not part of the repository.
@@ -676,7 +688,15 @@ Money parse/round/safe integer, dates/leap/clamp/cycle, cash semantics, pending 
 18. Import duplicate prevention, backup restore roundtrip
 19. Rules/error states and measured read/write budget
 
+#### Visual regression and cross-browser checks
+
+Run `npm run test:e2e -- e2e/visual.spec.ts` against the isolated harness. The suite fixes Bangkok time, waits for fonts and blocks non-loopback requests. It covers the five main views, entry, split and partial payment dialogs, large text, touch input and rotation. Run each engine separately because the harness owns port 4174. Append `--browser=firefox` or `--browser=webkit` after installing the corresponding Playwright browser. Set `E2E_CHANNEL` to `chrome` or `msedge` for an installed Chromium channel and unset it before returning to the default suite.
+
+Bundled Chromium on Windows compares eight cropped PNGs in `e2e/visual.spec.ts-snapshots` with a 0.2% pixel difference allowance. Other engines and Linux CI run the layout and interaction assertions without Windows pixel comparisons. Routine runs never update baselines. For an intentional UI change, inspect the actual and diff images in `test-results`, run `npm run test:e2e -- e2e/visual.spec.ts --update-snapshots=changed` on Windows, review the changed PNGs and rerun without the update flag. Use synthetic fixtures only.
+
 ### 14.4 Release gates
+
+Phase 9 local QA (2027-01-01). Lint, TypeScript, production build and 238 unit tests passed. All 76 Chromium tests passed, including the eight screenshot comparisons. The separate local Firestore emulator suite passed with Java 21. Playwright Firefox exposed 51px of horizontal overflow in the planning header at 320px with 200% text. Wrap the heading and action when space is insufficient. After the fix, the nine layout and interaction cases passed on each of Chrome, Edge, Firefox and WebKit on Windows. Physical iOS and Android devices, Safari, NVDA and VoiceOver remain unverified. Touch was simulated. No production account or deployment was used for these checks.
 
 On 2026-12-28, local checks through `8de7637` passed lint, TypeScript, 231 Vitest tests, 32 Chromium tests and a production build. The separate Firestore emulator run at `8d7393b` verified recovery and concurrent imports. A 20-way split refreshed 334 ledger documents in two requests with unchanged cash totals. These are emulator measurements. Hosted CI, Safari and physical touch testing remain unverified. See [handoff 010](handoff/2026-12-28_010_release-readiness.md) for scope and reproduction steps.
 

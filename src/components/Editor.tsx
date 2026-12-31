@@ -82,6 +82,7 @@ export function Editor({title,description,children,onClose,onDismiss,onSave,summ
       <header className="editor-header"><div><h2 id={titleId}>{title}</h2>{description&&<p className="muted">{description}</p>}</div><button className="icon-button" type="button" aria-label="ปิด" disabled={busy} onClick={dismiss}><X size={21}/></button></header>
       <div className="editor-body">{description&&<p className="editor-description muted">{description}</p>}<fieldset disabled={busy}><ShowFieldErrors value={attempted}>{children}</ShowFieldErrors></fieldset>{error&&<p ref={errorRef} tabIndex={-1} className="error-text" role="alert">{error}</p>}</div>
       <footer className="editor-footer">{summary}
+        <span className="sr-only" aria-live="polite">{busy?'กำลังบันทึก…':''}</span>
         <button type="button" className="button" onClick={onBack?()=>{setError('');onBack()}:dismiss} disabled={busy}>{onBack?'ย้อนกลับ':'ยกเลิก'}</button>
         {onNext?<button className="button primary" type="button" onClick={()=>{setError('');onNext()}} disabled={busy||saveDisabled}>{saveLabel}</button>:
           <button className="button primary" type="submit" aria-busy={busy} disabled={busy||saveDisabled}>{busy?'กำลังบันทึก…':saveLabel}</button>}

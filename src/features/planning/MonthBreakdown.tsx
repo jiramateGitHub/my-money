@@ -30,7 +30,7 @@ export function Changes({row,previous,label}:{row:MonthDetail;previous:MonthDeta
 export function MonthBreakdown({row,workspace,previous,base}:{row:MonthDetail;workspace:Workspace;previous?:MonthDetail;base?:MonthDetail}){
   const real=!base
   function planLink(event:Occurrence){
-    return real&&event.ownerId&&<Link to={'/transactions?tab=debt&plan='+encodeURIComponent(event.ownerId)}>แก้ไขแผน</Link>
+    return real&&event.ownerId&&<Link aria-label={'แก้ไขแผน '+event.name} to={'/transactions?tab=debt&plan='+encodeURIComponent(event.ownerId)}>แก้ไขแผน</Link>
   }
   function bill(event:Occurrence){
     if(!event.statement)return null
@@ -47,7 +47,7 @@ export function MonthBreakdown({row,workspace,previous,base}:{row:MonthDetail;wo
     const event=row.events.get(entry.occurrenceId??'')
     return <Fragment key={entry.id}><Line label={entry.title} value={entry.amountMinor}>
       <small>{dateLabel(entry.date)} {event&&row.installment(event)}</small>
-      {real&&<Link to={event?'/transactions?tab=due&month='+event.due.slice(0,7)+'&payment='+encodeURIComponent(entry.id):entry.originPlanId?'/transactions?tab=debt&plan='+encodeURIComponent(entry.originPlanId):'/transactions?entry='+encodeURIComponent(entry.id)}>จัดการรายการ</Link>}
+      {real&&<Link aria-label={'จัดการรายการ '+entry.title} to={event?'/transactions?tab=due&month='+event.due.slice(0,7)+'&payment='+encodeURIComponent(entry.id):entry.originPlanId?'/transactions?tab=debt&plan='+encodeURIComponent(entry.originPlanId):'/transactions?entry='+encodeURIComponent(entry.id)}>จัดการรายการ</Link>}
     </Line>{event&&bill(event)}</Fragment>
   }
   return <div className="fc-body">
@@ -75,9 +75,9 @@ export function MonthBreakdown({row,workspace,previous,base}:{row:MonthDetail;wo
               {e.amount!==amount&&<small>ยอดเต็ม {money(e.amount)} · จ่ายแล้ว {money(e.paid)}</small>}
               {e.statement&&amount<e.cashRemaining&&!deferred&&<small>เลื่อนตามแผน {money(e.cashRemaining-amount)}</small>}
               {real&&<div className="fc-actions">
-                <Link to={'/transactions?tab=due&month='+e.due.slice(0,7)+'&pay='+encodeURIComponent(e.id)+'&slice='+(deferred?'later':'first')}>{e.kind==='estimate'?'ยืนยันใบแจ้งยอด':'ไปชำระ'}</Link>
+                <Link aria-label={(e.kind==='estimate'?'ยืนยันใบแจ้งยอด ':'ไปชำระ ')+e.name} to={'/transactions?tab=due&month='+e.due.slice(0,7)+'&pay='+encodeURIComponent(e.id)+'&slice='+(deferred?'later':'first')}>{e.kind==='estimate'?'ยืนยันใบแจ้งยอด':'ไปชำระ'}</Link>
                 {planLink(e)}
-                {e.paylater&&<Link to={'/transactions?paylater=1&provider='+encodeURIComponent(e.paylater.methodId)}>แก้ไขบิล</Link>}
+                {e.paylater&&<Link aria-label={'แก้ไขบิล '+e.name} to={'/transactions?paylater=1&provider='+encodeURIComponent(e.paylater.methodId)}>แก้ไขบิล</Link>}
               </div>}
             </Line>{bill(e)}
           </Fragment>)}

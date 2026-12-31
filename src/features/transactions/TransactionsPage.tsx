@@ -1,4 +1,4 @@
-import { LoadingState,LoadFailure } from '../../components/QueryState'
+import { RefreshButton, LoadingState,LoadFailure } from '../../components/QueryState'
 import { CashCalendar, DaySummary, LedgerViewSwitch } from './CashCalendar'
 import { calendarMonth } from './calendar'
 import { SlipDialog } from '../slips/SlipDialog'
@@ -11,7 +11,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { useQuery, useQueries, useMutation } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { CashSummary } from '../overview/OverviewUI'
-import { ChevronLeft, ChevronRight, Download, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Wallet } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, MoreHorizontal, Pencil, Plus, Search, Trash2, Wallet } from 'lucide-react'
 import { queryClient } from '../../lib/queryClient'
 import { currentMonth, dateAt, dateLabel, shiftMonth } from '../../lib/dates'
 import { dataError, errorCode } from '../../lib/errors'
@@ -356,7 +356,7 @@ export default function TransactionsPage({uid,workspace}:{uid:string;workspace:W
           {totals.installmentPurchases>0&&<span>ซื้อแบบผ่อน <strong>{money(totals.installmentPurchases)}</strong></span>}
           {totals.pendingIncome>0&&<span>รอรับ <strong>{money(totals.pendingIncome)}</strong></span>}
           {totals.pendingExpense>0&&<span>รอจ่าย <strong>{money(totals.pendingExpense)}</strong></span>}
-        </p></div><div className="heading-actions"><button className="icon-button" type="button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่" disabled={fetching||mutation.isPending} onClick={()=>void Promise.all(selected.map(q=>q.refetch()))}><RefreshCw size={18} className={fetching?'animate-spin':''}/></button><button className="button compact" type="button" title="ส่งออกรายการทั้งหมดตามตัวกรอง" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
+        </p></div><div className="heading-actions"><RefreshButton variant="icon" label="โหลดรายการใหม่" fetching={fetching} disabled={mutation.isPending} refresh={()=>void Promise.all(selected.map(q=>q.refetch()))}/><button className="button compact" type="button" title="ส่งออกรายการทั้งหมดตามตัวกรอง" disabled={!visible.length||fetching} onClick={download}><Download size={17}/>CSV</button></div></div>
       {csvError&&<p role="alert" className="error-text">{csvError}</p>}
       <div className={day?'calendar-layout':undefined}>
       {day&&<CashCalendar days={days} selected={day} today={today} months={calendarMonths}

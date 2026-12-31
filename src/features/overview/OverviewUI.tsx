@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ArrowDownLeft,ArrowUpRight,Wallet,RefreshCw } from 'lucide-react'
+import { ArrowDownLeft,ArrowUpRight,Wallet } from 'lucide-react'
 import { money } from '../../lib/money'
-import { LoadingState,LoadFailure } from '../../components/QueryState'
+import { RefreshButton, LoadingState,LoadFailure } from '../../components/QueryState'
 import { metricsSnapshot,resetMetrics } from '../../lib/queryMetrics'
 
 export function CashSummary({earned,out,net,ledger=false,label='เงินสดสุทธิ',detail='รวมเงินกู้ที่ได้รับ หากมี'}:{
@@ -30,7 +30,7 @@ export function LoadState({error,loaded,total,refresh,fetching}:{error:unknown;l
   :<LoadingState title="กำลังเตรียมข้อมูลการเงิน" detail={loaded===total?'กำลังเตรียมข้อมูลแผนและยอดคงเหลือ':'โหลดรายการแล้ว '+loaded+'/'+total+' เดือน'}/>
 }
 export function RefreshAction({updatedAt,fetching,refresh}:{updatedAt:number;fetching:boolean;refresh:()=>void}){
- return <div className="overview-refresh">{updatedAt>0&&<span className="small muted">ข้อมูล ณ {new Date(updatedAt).toLocaleTimeString('th-TH',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'})}</span>}<button type="button" className="button compact" aria-label="โหลดใหม่" title="โหลดใหม่" disabled={fetching} onClick={refresh}><RefreshCw size={16} className={fetching?'animate-spin':''}/><span>โหลดใหม่</span></button></div>
+ return <div className="overview-refresh">{updatedAt>0&&<span className="small muted">ข้อมูล ณ {new Date(updatedAt).toLocaleTimeString('th-TH',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'})}</span>}<RefreshButton fetching={fetching} refresh={refresh}/></div>
 }
 export function MetricsPanel(){
  const [rows,setRows]=useState(metricsSnapshot)

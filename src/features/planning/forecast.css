@@ -9,7 +9,7 @@
 .fc-month>summary>span:not(:first-child) { font-size:.8rem; color:var(--muted); text-align:right; }
 .fc-month b { display:block; color:var(--text); font-size:.94rem; }
 .fc-month b.expense-text { color:var(--expense); }
-.fc-end { display:block; width:fit-content; font-size:.76rem; color:var(--positive); background:#e3f7f0; padding:3px 8px; border-radius:8px; margin-top:4px; }
+.fc-end { display:block; width:fit-content; font-size:.76rem; color:var(--positive); background:var(--success-bg); padding:3px 8px; border-radius:8px; margin-top:4px; }
 .fc-body { background:var(--surface-tint); padding:12px; border-radius:12px; text-align:left; font-size:.88rem; }
 .fc-low { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin-top:10px; }
 .fc-low strong { font-size:1rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
@@ -23,7 +23,7 @@
 .fc-body details { border-top:1px solid var(--line); }
 .fc-body details>.fc-line,.fc-body details>details { margin-left:12px; font-size:.83rem; }
 .fc-actions { display:flex; flex-wrap:wrap; gap:4px 14px; }
-.fc-body a,.fc-comparison button { color:var(--primary); display:inline-flex; align-items:center; min-height:38px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.fc-body a,.fc-comparison button { color:var(--primary); display:inline-flex; align-items:center; min-height:var(--target); min-width:var(--target); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .fc-comparison table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:.87rem; }
 .fc-comparison caption { color:var(--muted); padding:12px 0; }
 .fc-comparison th,.fc-comparison td { text-align:right; border-bottom:1px solid var(--line); padding:8px 4px; }
@@ -48,4 +48,10 @@
   .fc-comparison td:nth-child(3):before { content:'หลังทดลอง'; }
   .fc-comparison td:nth-child(4):before { content:'ผลต่าง'; }
   .fc-comparison td:nth-child(5):before { content:'ผลต่างสะสม'; }
+}
+@container (max-width:14rem) {
+  .fc-month>summary>span:not(:first-child) { grid-column:1/-1; text-align:left; }
+  .fc-month>summary>span:last-child { display:block; }
+  .fc-line,.fc-body summary { flex-wrap:wrap; }
+  .fc-line strong,.fc-body summary strong { max-width:100%; }
 }

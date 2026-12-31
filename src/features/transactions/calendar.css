@@ -17,8 +17,8 @@
 .cash-calendar-head select { min-height:44px;border:1px solid var(--line);padding:6px;border-radius:10px; }
 .calendar-legend { color:var(--muted); }
 .cash-calendar i { display:inline-block;width:6px;height:6px;border-radius:50%;vertical-align:middle; }
-.wait-dot { background:#d88700; }
-.credit-dot { background:#8356cc; }
+.wait-dot { background:var(--calendar-wait); }
+.credit-dot { background:var(--calendar-credit); }
 .cash-calendar-grid {
   display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;
   margin:10px 0;text-align:center;font-variant-numeric:tabular-nums;
@@ -31,7 +31,7 @@
 }
 .cash-calendar-grid button>span { display:flex;align-items:center;gap:2px; }
 .cash-calendar-grid button[aria-current=date]>span { color:var(--primary);text-decoration:underline;text-underline-offset:2px; }
-.cash-calendar-grid button:disabled { background:var(--canvas);opacity:.45; }
+.cash-calendar-grid button:disabled { background:var(--disabled-bg);color:var(--muted);border-style:dashed; }
 .cash-calendar-grid button:enabled:hover { background:var(--hover); }
 .cash-calendar-grid button[aria-pressed=true] { background:var(--soft);border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary); }
 .cash-calendar-grid strong { font-size:clamp(11px,1.75cqi,15px);letter-spacing:-.03em; }

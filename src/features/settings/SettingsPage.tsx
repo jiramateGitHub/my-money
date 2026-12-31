@@ -1,14 +1,14 @@
 import { useDiscardMessage } from '../../components/useDiscardMessage'
 import { AmountField } from '../../components/AmountField'
 import { cardCycle, sumMinor } from '../transactions/domain'
-import { LoadingState } from '../../components/QueryState'
+import { RefreshButton, LoadingState } from '../../components/QueryState'
 import { lazy,Suspense,useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Editor } from '../../components/Editor'
 import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
 import { useMutation } from '@tanstack/react-query'
-import { Archive, CalendarDays, ChevronDown, CreditCard, FolderOpen, MapPin, Pencil, Plus, RefreshCw, Settings, UserRound, Wallet, X } from 'lucide-react'
+import { Archive, CalendarDays, ChevronDown, CreditCard, FolderOpen, MapPin, Pencil, Plus, Settings, UserRound, Wallet, X } from 'lucide-react'
 import { queryClient } from '../../lib/queryClient'
 import { bangkokToday, currentMonth, monthLabel, dateAt, dateLabel } from '../../lib/dates'
 import { minorInput, money, parseMinor } from '../../lib/money'
@@ -203,7 +203,7 @@ export function SettingsPage({uid,accountEmail,data,refreshedAt,refresh,refreshi
     }
   }
   return <>
-    <header className="page-heading section-banner settings-heading"><div><h1 id="settings-top" tabIndex={-1}>ตั้งค่า</h1></div><button type="button" className="button" disabled={refreshing||mutation.isPending||!!edit} onClick={refresh}><RefreshCw size={17} className={refreshing?'animate-spin':''}/>โหลดใหม่</button></header>
+    <header className="page-heading section-banner settings-heading"><div><h1 id="settings-top" tabIndex={-1}>ตั้งค่า</h1></div><RefreshButton variant="full" fetching={refreshing} disabled={mutation.isPending||!!edit} refresh={refresh}/></header>
     <div className="settings-tools"><label className="checkline"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>แสดงข้อมูลที่เก็บถาวร</label><Link className="button" to="/reports">เปิดรายงาน</Link></div>
     {notice&&<p role="status" className="success-text status-message">{notice}</p>}
     <nav className="settings-jumps" aria-label="ไปยังส่วนตั้งค่า">

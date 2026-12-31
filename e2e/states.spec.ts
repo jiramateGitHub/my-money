@@ -2,6 +2,21 @@ import { expect,test } from '@playwright/test'
 
 test.use({viewport:{width:360,height:740}})
 
+test('refresh remains identifiable without motion and prevents another request',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.setViewportSize({width:320,height:568})
+  await page.goto('/e2e/harness.html?view=settings&state=refreshing')
+  await page.evaluate(()=>{document.documentElement.style.fontSize='200%'})
+  const refresh=page.getByRole('button',{name:'กำลังโหลดข้อมูลใหม่…'})
+  await expect(refresh).toBeDisabled()
+  await expect(refresh).toHaveAttribute('aria-busy','true')
+  await expect(refresh).toContainText('กำลังโหลด…')
+  await expect(refresh).toBeInViewport({ratio:1})
+  await expect(page.getByRole('button',{name:'แก้ไขประมาณการ'})).toBeDisabled()
+  await page.goto('/e2e/harness.html?view=settings')
+  await expect(page.getByRole('button',{name:'โหลดใหม่',exact:true})).toBeEnabled()
+})
+
 test('monthly ledger is only observed when a tab or editor needs it',async({page})=>{
   await page.goto('/e2e/harness.html?view=transactions&state=observe-ledger')
   const count=()=>page.locator('body').getAttribute('data-ledger-observers')
