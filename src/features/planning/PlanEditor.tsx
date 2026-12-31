@@ -1,8 +1,10 @@
 import { useRef,useState } from 'react'
+import { useDiscardMessage } from '../../components/useDiscardMessage'
+import { AmountField } from '../../components/AmountField'
 import { Editor } from '../../components/Editor'
 import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
-import { bangkokToday,dateLabel,shiftMonth } from '../../lib/dates'
+import { bangkokToday,dateAt,dateLabel,shiftMonth } from '../../lib/dates'
 import { money,minorInput,parseMinor } from '../../lib/money'
 import { dataError } from '../../lib/errors'
 import { sumMinor } from '../transactions/domain'
@@ -11,7 +13,7 @@ import { auditNew,makeSchedule } from './domain'
 import type { Installment, Plan, ScheduleRow } from './domain'
 const modes={zero:'ผ่อน 0%',fixed:'ยอดผ่อนคงที่',flat:'ดอกเบี้ย Flat rate',reducing:'ลดต้นลดดอก',custom:'ตารางชำระเอง'}
 export function ScheduleTable({rows}:{rows:ScheduleRow[]}){
- return <div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตารางงวด"><table><thead><tr><th>งวด</th><th>ครบกำหนด</th><th>ยอดจ่าย</th><th>เงินต้น</th><th>ดอกเบี้ย</th><th>ค่าธรรมเนียม</th></tr></thead><tbody>{rows.map(r=><tr key={r.ordinal}><td>{r.ordinal}</td><td>{dateLabel(r.dueDate)}</td>{[r.amountMinor,r.principalMinor,r.interestMinor,r.feeMinor].map((v,i)=><td key={i}>{v===null?'—':money(v)}</td>)}</tr>)}</tbody></table></div>
+ return <><p className="schedule-hint small muted">เลื่อนตารางไปทางขวาเพื่อดูเงินต้น ดอกเบี้ย และค่าธรรมเนียม</p><div className="schedule-scroll" tabIndex={0} role="region" aria-label="ตารางงวด"><table><thead><tr><th>งวด</th><th>ครบกำหนด</th><th>ยอดจ่าย</th><th>เงินต้น</th><th>ดอกเบี้ย</th><th>ค่าธรรมเนียม</th></tr></thead><tbody>{rows.map(r=><tr key={r.ordinal}><td>{r.ordinal}</td><td>{dateLabel(r.dueDate)}</td>{[r.amountMinor,r.principalMinor,r.interestMinor,r.feeMinor].map((v,i)=><td key={i}>{v===null?'—':money(v)}</td>)}</tr>)}</tbody></table></div></>
 }
 export function PlanEditor({workspace,original,locked:readOnly=false,initialKind='recurring',simulate,onSimulation,save,onClose}:{workspace:Workspace;original?:Plan;locked?:boolean;initialKind?:Plan['kind'];simulate?:boolean;onSimulation?:(plan:Plan)=>void;save:(plan:Plan)=>Promise<void>;onClose:()=>void}){
  const id=useRef(original?.id??crypto.randomUUID())
@@ -64,9 +66,12 @@ export function PlanEditor({workspace,original,locked:readOnly=false,initialKind
   if(simulate){if(plan.kind!=='installment'||plan.terms.rows[0].dueDate<bangkokToday()||plan.terms.rows.at(-1)!.dueDate.slice(0,7)>shiftMonth(bangkokToday().slice(0,7),96))throw Error('จำลองตั้งแต่วันนี้และภายใน 97 เดือน');onSimulation?.(plan)}
   else await save(plan)
  }
- return <Editor title={simulate?'ลองผ่อนเพิ่ม':original?'แก้ไขแผนจ่าย':'เพิ่มแผนจ่าย'} description={locked?'แผนเชื่อมรายการจริงหรือมีประวัติแล้ว แก้ได้เฉพาะชื่อ ผู้ให้บริการและหมายเหตุ':'กำหนดภาระตามจริง โดยไม่สร้างรายการชำระทันที'} onClose={onClose} onSave={submit} saveLabel={simulate?'คำนวณ':'บันทึกแผน'}>
+ const dates=kind==='recurring'&&Number.isInteger(interval)&&interval>=1&&interval<=36
+  ?[0,1,2].map(i=>shiftMonth(first.slice(0,7),i*interval)).filter(m=>m.length===7)
+    .map(m=>dateAt(m,Number(first.slice(-2)))).filter(d=>!end||d<=end):[]
+ return <Editor validateFields discardMessage={useDiscardMessage(kind,name,categoryId,child,method,provider,note,first,end,interval,estimated,mode,amount,principal,down,count,prior,rate,ratePeriod,fee,debtType,custom)} title={simulate?'ลองผ่อนเพิ่ม':original?'แก้ไขแผนจ่าย':'เพิ่มแผนจ่าย'} description={locked?'แผนเชื่อมรายการจริงหรือมีประวัติแล้ว แก้ได้เฉพาะชื่อ ผู้ให้บริการและหมายเหตุ':'กำหนดภาระตามจริง โดยไม่สร้างรายการชำระทันที'} onClose={onClose} onSave={submit} saveLabel={simulate?'คำนวณ':'บันทึกแผน'}>
  <div className="form-grid">
- <label className="field full">ชื่อรายการ<input required={!simulate} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
+ <label className="field full">ชื่อรายการ{!simulate&&' *'}<input data-initial-focus required={!simulate} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
  {!simulate&&<div className="full"><SearchSelect label="ประเภทแผน" searchable={false} disabled={Boolean(original)} value={kind}
   onChange={value=>{setKind(value as Plan['kind']);setPreview(null)}}
   options={[{value:'recurring',label:'รายจ่ายประจำ'},{value:'once',label:'จ่ายครั้งเดียว'},{value:'installment',label:'ผ่อน / สินเชื่อ'}]}/></div>}
@@ -80,8 +85,8 @@ export function PlanEditor({workspace,original,locked:readOnly=false,initialKind
   <SearchSelect label="ประเภทหนี้" searchable={false} value={debtType} onChange={setDebtType}
    options={[{value:'installment',label:'ผ่อนสินค้า'},{value:'loan',label:'สินเชื่อ'},{value:'paylater',label:'PayLater'},{value:'other',label:'อื่น ๆ'}]}/>
  </>}
- {(kind!=='installment'||mode!=='custom')&&<><label className="field">{kind==='installment'?mode==='fixed'?'ยอดต่องวด (บาท)':'เงินต้นก่อนดาวน์ (บาท)':'ยอดชำระ (บาท)'}<input required inputMode="decimal" value={amount} onChange={e=>{setAmount(e.target.value);setPreview(null)}}/></label><DatePicker label="วันครบกำหนดแรก" value={first} onChange={v=>{setFirst(v);setPreview(null)}}/></>}
- {kind==='recurring'&&<><label className="field">จ่ายทุก (เดือน)<input required type="number" min={1} max={36} value={interval} onChange={e=>setInterval(Number(e.target.value))}/></label><DatePicker label="สิ้นสุด (ไม่บังคับ)" value={end} onChange={setEnd} clearable/></>}
+ {(kind!=='installment'||mode!=='custom')&&<><AmountField label={kind==='installment'?mode==='fixed'?'ยอดต่องวด (บาท)':'เงินต้นก่อนดาวน์ (บาท)':'ยอดชำระ (บาท)'} value={amount} onChange={v=>{setAmount(v);setPreview(null)}}/><DatePicker label="วันครบกำหนดแรก" value={first} onChange={v=>{setFirst(v);setPreview(null)}}/></>}
+ {kind==='recurring'&&<><label className="field">จ่ายทุก (เดือน)<input required type="number" min={1} max={36} value={interval} onChange={e=>setInterval(Number(e.target.value))}/></label><DatePicker label="สิ้นสุด (ไม่บังคับ)" value={end} onChange={setEnd} clearable/>{dates.length>0?<p className="full small muted">กำหนดจ่ายจากวันเริ่มต้น<br/>{dates.map((d,i)=><span key={d} className="plan-date">{i>0?' · ':''}{dateLabel(d)}</span>)}</p>:end&&end<first?<p className="full error-text">วันสิ้นสุดต้องไม่อยู่ก่อนวันเริ่มต้น</p>:null}</>}
  {kind!=='installment'&&<label className="checkline full"><input type="checkbox" checked={estimated} onChange={e=>setEstimated(e.target.checked)}/>ยอดประมาณการ (ปรับยอดจริงเมื่อชำระ)</label>}
  {kind==='installment'&&<>
  {mode!=='custom'&&<label className="field">จำนวนงวด<input type="number" required min={1} max={60} value={count} onChange={e=>{setCount(Number(e.target.value));setPreview(null)}}/></label>}

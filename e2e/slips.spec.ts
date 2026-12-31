@@ -27,6 +27,11 @@ test('local K PLUS review keeps drafts, checks before saving and supports narrow
     expect(await page.locator('.slip-layout:visible').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
   }
   await amount.fill('432.10')
+  const confirmation=page.waitForEvent('dialog')
+  page.once('dialog',d=>d.dismiss())
+  await page.keyboard.press('Escape')
+  expect((await confirmation).message()).toContain('2 ใบ')
+  await expect(amount).toHaveValue('432.10')
   await page.locator('.slip-strip button').nth(1).click()
   await expect(page.getByText('สลิปซ้ำกับใบก่อนหน้าในชุดนี้')).toBeVisible()
   await page.locator('.slip-strip button').first().click()

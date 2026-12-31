@@ -46,10 +46,10 @@ export function dashboardMetrics(input:{
   const spendable=cashBase===null?forecast.remaining:sumMinor([cashBase,-committed,-forecast.living])
   return {
     cashBase,
-    cashBaseLabel:cashBase===null?'ยังไม่ทราบยอดเงินจริง':'เงินคงเหลือโดยประมาณ',
+    cashBaseLabel:cashBase===null?'เงินคงเหลือ':'เงินคงเหลือโดยประมาณ',
     cashBaseKnown:cashBase!==null,
     spendable,
-    spendableLabel:cashBase===null?'เงินที่ยังใช้ได้โดยประมาณ':'เงินที่ยังใช้ได้เดือนนี้',
+    spendableLabel:cashBase===null?'ประมาณการเงินเหลือสิ้นเดือน':'เงินที่ยังใช้ได้เดือนนี้',
     committed,
     actualIncome:monthTotals.actualEarned,
     forecastIncome:forecast.expectedIncome,

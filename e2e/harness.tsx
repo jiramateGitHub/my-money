@@ -9,8 +9,11 @@ import PlanningPage from '../src/features/planning/PlanningPage'
 import DashboardPage from '../src/features/overview/DashboardPage'
 import ReportsPage from '../src/features/overview/ReportsPage'
 import { PlanEditor } from '../src/features/planning/PlanEditor'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import OwnerApp from '../src/app/OwnerApp'
+import { guardDraftNavigation } from '../src/components/draftNavigation'
+import { HashRouter, MemoryRouter, Routes, Route } from 'react-router-dom'
 import '../src/index.css'
+import { SettingsPage } from '../src/features/settings/SettingsPage'
 import { seedWorkspace } from '../src/features/settings/schema'
 import { EntryEditor } from '../src/features/transactions/EntryEditor'
 import { PayLaterEditor } from '../src/features/transactions/PayLaterEditor'
@@ -22,6 +25,12 @@ import { seedRestored2026 } from './restored2026'
 
 const today=bangkokToday()
 const workspace=seedWorkspace(today.slice(0,7))
+if(location.search.includes('state=masters')){
+  workspace.preferences.forecastMonths=6
+  workspace.categories.items.push({...workspace.categories.items.find(c=>c.id==='shopping')!,id:'arch',name:'หมวดที่ซ่อน',archived:true})
+  workspace.trips.items=Array.from({length:15},(_,i)=>({id:'trip'+i,name:'ทริป '+(i+1),archived:false,startDate:null}))
+  workspace.finance.categoryBudgets={food:0}
+}
 workspace.methods.items.push(
   {id:'card',name:'บัตรทดสอบ',kind:'credit',provider:'KBank',color:'#6366f1',sortOrder:2,archived:false,card:{limitMinor:null,cutDay:5,payDay:25}},
   {id:'spay',name:'SPayLater',kind:'paylater',provider:'Shopee',color:'#f43f5e',sortOrder:3,archived:false,paylater:{dueDay:15}},
@@ -67,6 +76,13 @@ if(state==='observe-ledger'){
   })
 }
 const planKey=['uid','test','planningInputs']
+if(state==='cash-review'){
+  workspace.finance.openingCashMinor=1000000
+  workspace.finance.livingMinor=10000
+  const expense:Entry={...historyData.entries[0],occurrenceId:null,planningRelevant:false,amountMinor:15000}
+  client.setQueryData(['uid','test','transactions',month],[expense])
+  client.setQueryData(planKey,{...emptyPlanning(),paylaterBills:[{...historyData.paylaterBills[0],dueDate:month+'-01'}]})
+}
 if(state==='loading')client.removeQueries({queryKey:planKey})
 if(state==='empty'){
   client.setQueryData(planKey,emptyPlanning())
@@ -104,6 +120,7 @@ function Harness(){
   const events=useMemo(()=>buildOccurrences(planning,workspace,today),[ ])
   return <main className="page-content">
     <p className="small muted">ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง</p>
+    {view==='settings'&&<SettingsPage uid="test" accountEmail="demo@example.invalid" data={workspace} refreshedAt={Date.now()} refresh={()=>{}} refreshing={false}/>}
     {view==='slips'&&!notice&&<SlipDialog uid="test" workspace={workspace} events={[...events.values()]} history={[]}
       check={async()=>({duplicate:false,matches:[]})} close={()=>{}}
       link={async()=>setNotice('linked')} pay={async()=>setNotice('paid')}
@@ -115,7 +132,10 @@ function Harness(){
     {(view==='transactions'||view==='income'||calendar)&&<TransactionsPage uid="test" workspace={workspace}/>}
     {drill&&<Routes><Route path="/planning" element={<PlanningPage uid="test" workspace={workspace}/>}/><Route path="/transactions" element={<TransactionsPage uid="test" workspace={workspace}/>}/></Routes>}
     {view==='planning'&&<PlanningPage uid="test" workspace={workspace}/>}
-    {view==='dashboard'&&<DashboardPage uid="test" workspace={workspace}/>}
+    {view==='dashboard'&&<Routes>
+      <Route path="/" element={<DashboardPage uid="test" workspace={workspace}/>}/>
+      <Route path="/transactions" element={<TransactionsPage uid="test" workspace={workspace}/>}/>
+    </Routes>}
     {(view==='reports'||csvReports)&&<ReportsPage uid="test" workspace={workspace}/>}
     {view==='csv-import'&&<DataPanel uid="test" workspace={workspace} operations={{
       readBackup:async()=>({format:'my-money-backup',schemaVersion:1,exportedAt:new Date().toISOString(),workspace,planning:emptyPlanning(),transactions:committed}),
@@ -143,11 +163,16 @@ function Harness(){
     }}/>}
     {view==='expense'&&<EntryEditor workspace={workspace} history={[]} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice('ปิดฟอร์ม')} save={async()=>{setNotice('บันทึกรายจ่ายจำลอง')}} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}
     {view==='paylater'&&<PayLaterEditor workspace={workspace} data={planning} methodId="spay" onClose={()=>setNotice('ปิด Pay Later')} save={async(_id,rows)=>{setNotice('บันทึก '+rows.length+' เดือน')}}/>}
-    {view==='history'&&<UpcomingPanel uid="test" workspace={workspace} data={historyData} events={buildOccurrences(historyData,workspace,today)} month={month} onMonth={()=>{}} save={async cmd=>{if(cmd.kind==='statement')setNotice(cmd.remove?'ลบบิลจำลอง':'แก้บิลจำลอง')}} busy={false}/>}
+    {view==='history'&&<UpcomingPanel uid="test" workspace={workspace} data={historyData} events={buildOccurrences(historyData,workspace,today)} month={month} onMonth={()=>{}} save={async cmd=>{if(cmd.kind==='payment')setNotice('จ่ายจำลอง '+cmd.amount);if(cmd.kind==='statement')setNotice(cmd.remove?'ลบบิลจำลอง':'แก้บิลจำลอง')}} busy={false}/>}
     {view==='due'&&<UpcomingPanel uid="test" workspace={workspace} data={planning} events={events} month={today.slice(0,7)} onMonth={()=>{}} save={async()=>{}} busy={false}/>}
     {view==='debt'&&<DebtPanel workspace={workspace} data={planning} events={events} save={async()=>{}}/>}
     {view==='whatif'&&<WhatIfEditor workspace={workspace} planning={planning} onClose={()=>setNotice('ปิดทดลองแผน')} onScenario={scenario=>setNotice('จำลอง '+scenario.name)}/>}
   </main>
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={[drill?'/planning':calendar?'/transactions':location.search.includes('view=income')?'/transactions?add=income&convert=bonus':'/transactions?tab=debt']}><Harness/></MemoryRouter></QueryClientProvider></StrictMode>)
+const shell=new URLSearchParams(location.search).get('view')==='shell'
+if(shell){
+  client.setQueryData(['uid','test','workspace'],workspace)
+  window.addEventListener('popstate',guardDraftNavigation,true)
+}
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}>{shell?<HashRouter><OwnerApp uid="test" accountEmail="demonstration.user@account.example.invalid"/></HashRouter>:<MemoryRouter initialEntries={[location.search.includes('view=dashboard')?'/':drill?'/planning':calendar?'/transactions':location.search.includes('view=income')?'/transactions?add=income&convert=bonus':'/transactions?tab=debt']}><Harness/></MemoryRouter>}</QueryClientProvider></StrictMode>)

@@ -94,6 +94,8 @@ Email/password login, logout, password reset ผ่าน Firebase, auth loading
 
 ### 3.2 Dashboard
 
+- ยอดหลักใช้เงินที่ยังใช้ได้เมื่อทราบฐานเงินสด หากไม่ทราบให้ระบุว่าเป็นประมาณการสิ้นเดือนซึ่งรวมรายรับที่ยังไม่ได้รับ คำเตือนติดลบอิงยอดที่แสดง แยกเงินออกจริงจากภาระที่ยังต้องจ่าย แสดงยอดเกินงบรวมและเกินกำหนดเมื่อมี และเปิดรายการรอชำระที่เลือกได้โดยไม่เริ่มชำระอัตโนมัติ
+
 - เดือนปัจจุบัน; เงินเหลือสิ้นเดือนตามคาดการณ์และเป้าหมายเงินเหลือขั้นต่ำ
 - รายรับจริง, เงินออกจริง, ยอดยังต้องจ่าย, เกินกำหนด
 - รายการที่ต้องจัดการ, กำหนดผ่อนครบ, quick add รับ/จ่าย
@@ -102,8 +104,11 @@ Email/password login, logout, password reset ผ่าน Firebase, auth loading
 
 ### 3.3 Transactions
 
+- รายการและปฏิทินใช้เครื่องหมายบวก/ลบตามเงินสดจริง ยอดรอรับ รอจ่าย ซื้อผ่านบัตร และซื้อแบบผ่อนใช้ยอดกลางพร้อมสถานะ เมื่อกรองให้แสดงขอบเขตยอดสรุปและจำนวนรายการ มือถือเปิดช่วงเวลาลัดจากค้นหาและกรอง แท็บรองรับลูกศรซ้าย/ขวา Home และ End และกด Escape เพื่อปิดเมนูแถวแล้วคืนโฟกัส
+
 - แท็บรายการทั้งหมดสลับรายการ / ปฏิทินได้ จำมุมมองในเครื่องแยกตามผู้ใช้ และเปิดปฏิทินจาก Dashboard ผ่าน `/transactions?view=calendar` ได้ ใช้รายการหลังกรองก่อนแบ่งหน้า จัดกลุ่มตามวันที่เดิมแล้วคำนวณด้วย `cashTotals` รายวัน เงินเข้ารวมเงินกู้ รายรับจริงไม่รวมเงินกู้ ยอดรอรับ/จ่ายและยอดซื้อผ่านบัตรหรือผ่อนแสดงแยก ไม่รวมแผนซ้ำกับรายการชำระจริง ยอดสรุปด้านบนและ CSV ยังคงครอบคลุมทั้งช่วงที่กรอง การเลือกวันเปลี่ยนเฉพาะรายละเอียด ไม่เพิ่มการอ่านหรือเขียน Firestore
 
+- ฟอร์มรายการเก็บร่างไว้ในหน่วยความจำระหว่างเปิดฟอร์ม สลับโหมดผ่อนและถอนเงินผ่อนใช้ยอดและข้อมูลรายการร่วมกัน แต่จำเงื่อนไขแต่ละโหมดแยกกัน รายรับหลายเดือนจำยอดรายเดือนเมื่อกลับไปครั้งเดียว Pay Later ใช้ยอดบิลแยกจากยอดซื้อและย้อนกลับได้ ยืนยันก่อนทิ้งข้อมูลที่แก้ไขหรือสลิปที่ยังตรวจไม่เสร็จ เมื่อบันทึกสำเร็จจะปิดฟอร์มและล้างร่าง โดยไม่เก็บรูปหรือร่างลงเครื่อง
 - รายรับทั่วไปหลายเดือน เลือกช่วง 1–12 เดือน ค่าเริ่มต้น ม.ค. ถึงเดือนของรายการ กรอกวันรับหรือสิ้นเดือน ปรับวันให้ไม่เกินสิ้นเดือน แก้วันที่ ยอด สถานะ และข้ามเดือนได้ วางยอดจากตารางตามลำดับเดือนที่เลือก วันที่อนาคตเป็นรอรับเสมอ
 - เลือกแทนเงินเดือนหรือรายได้ประจำอื่นในฟอร์มก่อนบันทึก เก็บ `replacesIncome?: 'salary' | 'extra'` และ `planningRelevant=true` ทั้งรอรับและรับแล้ว งดสร้างประมาณการเฉพาะบทบาทและเดือนนั้น ใช้ยอดรายการเต็มแม้ต่างจากแผน ลบแล้วกลับไปใช้แผนเดิม รายรับเพิ่มเติมและข้อมูลเดิมที่ไม่มีค่านี้ไม่ถูกจับคู่อัตโนมัติ
 - รายการแทนประมาณการแก้ได้ภายในเดือนเดิม รับเต็มยอดผ่าน Planning หรือแก้ยอดในบัญชีรับจ่ายก่อนรับ ตรวจซ้ำจากหมวดและเดือน (เงินเดือนทุกชื่อ รายรับอื่นเทียบชื่อ) ก่อนบันทึกทั้งชุดใน Firestore transaction เดียว ตรวจ revision ของข้อมูลหลักและ adjustment อีกครั้ง ใช้ ID ตามบทบาทและเดือนพร้อมลำดับหลังการลบเพื่อกันสองหน้าต่างแทนแผนเดียวกันพร้อมกัน รายรับทั่วไปที่เพิ่มแยกพร้อมกันไม่มีการล็อกข้ามหน้าต่าง
@@ -573,9 +578,17 @@ Theme QA (2026-12-26). Lint, typecheck, 143/143 tests and production build passe
 
 Desktop sidebar/topbar, mobile bottom nav + add action; Reports accessible via Settings per Prototype. Shared page header/summary cards/action hierarchy. Desktop planning two columns, mobile compact summary and outstanding first. Tables -> stacked rows on small screens, horizontal scroll only for necessary tables. Keep each page appropriate to purpose
 
+Route changes update the document title and focus the main landmark. Selecting the active menu returns to the top without clearing filters. Query-only changes keep focus management with the editor. Reserve the measured mobile navigation height, including the safe area. Account identity is available from the header by touch or keyboard.
+
 ### 11.3 Shared controls & states
 
 Searchable dropdown/autocomplete Thai/English, arrow/Enter/Escape, focus restore, empty state, ARIA and overlay positioning. Date/month picker Thai Gregorian year, min/max, keyboard/manual, real today. Native controls where suitable; shared component once. Form progressive disclosure, validation close to field, double-submit disabled, destructive confirm. Loading/empty/error distinct, toast only after successful commit. Chart accessible textual summary, negative values and target visible. Keyboard focus, reduced motion, touch QA
+
+Planning editors confirm dismissal of modified drafts. Partial payment starts blank, while a forecast link preserves its planned amount. Preview remaining liability using the current balance plus any edited payment, or zero for a confirmed final bill. A deferred forecast slice is not a payment. Statements allow zero for individual components. What-if purchase and cash advance drafts stay separate within the open dialog. Compare moves keyboard focus to results and closing returns it to the trigger.
+
+Settings editors guard unsaved changes. Keep billing days per method type within the draft. Category budgets show the allocation balance and prevent duplicate category selection. New subcategory rows can be removed before saving, existing rows use archive. The planning view opens with the preferred 6 or 12 months. Switching the visible range there does not overwrite preferences.
+
+Editors with a discard message guard browser exit and indexed HashRouter Back/Forward traversals. Register the history guard before mounting HashRouter. A cancelled traversal returns to the original index without pushing an extra entry. Drafts remain in memory only. Escape inside a dialog leaves its parent ledger row open. Split expenses preview the difference from the original total in satang. Cancelling a Shell quick add returns to its originating history entry. The ledger keeps its selected tab and due month in the URL. Dashboard links open the finance editor at the opening cash or living budget field without saving changes.
 
 ## 12. Coding Standards
 

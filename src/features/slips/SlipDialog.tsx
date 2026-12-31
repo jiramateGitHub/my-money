@@ -35,6 +35,9 @@ export function SlipDialog(props:Props){
   const urls=useRef(new Set<string>())
   const queue=useRef(Promise.resolve())
   const reader=useRef<Reader|null>(null)
+  function dismiss(){
+    if(!busy&&(!items.length||confirm('ยังมีสลิป '+items.length+' ใบที่ตรวจไม่เสร็จ ต้องการปิดและทิ้งข้อมูลสลิปหรือไม่?')))props.close()
+  }
   const current=items.find(i=>i.id===active)??items[0]
   useEffect(()=>{
     const el=dialog.current!,images=urls.current
@@ -86,11 +89,11 @@ export function SlipDialog(props:Props){
     <button type="button" className="button" disabled={busy} onClick={()=>camera.current?.click()}><Camera size={18}/>ถ่ายรูป</button>
   </>
   return <dialog ref={dialog} className="editor slip-dialog" aria-label="อ่านสลิป KBank / KTB"
-    onCancel={e=>{e.preventDefault();if(!busy)props.close()}}
+    onCancel={e=>{e.preventDefault();dismiss()}}
     onPaste={e=>{if(e.clipboardData.files.length){e.preventDefault();add(e.clipboardData.files)}}}
     onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(e.dataTransfer.files)}}>
     <header className="editor-header"><div><h2>อ่านสลิป KBank / KTB</h2><p className="muted">ตรวจยอดเงินก่อนบันทึกทีละใบ</p></div>
-      <button type="button" className="icon-button" aria-label="ปิด" disabled={busy} onClick={props.close}><X size={20}/></button></header>
+      <button type="button" className="icon-button" aria-label="ปิด" disabled={busy} onClick={dismiss}><X size={20}/></button></header>
     <input hidden ref={gallery} type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>{add(e.target.files);e.target.value=''}}/>
     <input hidden ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>{add(e.target.files);e.target.value=''}}/>
     {!current?<div className="slip-drop">

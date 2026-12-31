@@ -69,10 +69,11 @@ export function MonthBreakdown({row,workspace,previous,base}:{row:MonthDetail;wo
         {[...row.groups].map(([name,slices])=><Group key={name} label={name} value={slices.reduce((n,s)=>n+s.amount,0)}>
           {slices.map(({event:e,amount,deferred})=><Fragment key={e.id+deferred}>
             <Line label={e.name} value={amount}>
-              <small>{deferred?'ยอดเลื่อนจากบิล':'ครบกำหนด'} {dateLabel(e.due)}{e.estimated?' · ประมาณการ':''}</small>
+              <small>{deferred?'ส่วนที่เลื่อนจากบิลครบกำหนด':e.statement&&amount<e.cashRemaining?'ตามแผนจ่ายรอบนี้ · ครบกำหนด':'ครบกำหนด'} {dateLabel(e.due)}{e.estimated?' · ประมาณการ':''}</small>
               {e.kind==='recurring'&&<small>รายจ่ายประจำ</small>}
               {e.row&&<small>{row.installment(e)}</small>}
               {e.amount!==amount&&<small>ยอดเต็ม {money(e.amount)} · จ่ายแล้ว {money(e.paid)}</small>}
+              {e.statement&&amount<e.cashRemaining&&!deferred&&<small>เลื่อนตามแผน {money(e.cashRemaining-amount)}</small>}
               {real&&<div className="fc-actions">
                 <Link to={'/transactions?tab=due&month='+e.due.slice(0,7)+'&pay='+encodeURIComponent(e.id)+'&slice='+(deferred?'later':'first')}>{e.kind==='estimate'?'ยืนยันใบแจ้งยอด':'ไปชำระ'}</Link>
                 {planLink(e)}

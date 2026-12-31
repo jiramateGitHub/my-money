@@ -11,7 +11,10 @@
 .fc-month b.expense-text { color:var(--expense); }
 .fc-end { display:block; width:fit-content; font-size:.76rem; color:var(--positive); background:#e3f7f0; padding:3px 8px; border-radius:8px; margin-top:4px; }
 .fc-body { background:var(--surface-tint); padding:12px; border-radius:12px; text-align:left; font-size:.88rem; }
-.fc-columns { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0; align-items:start; }
+.fc-low { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin-top:10px; }
+.fc-low strong { font-size:1rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.fc-columns:has(>div:first-child>.fc-line:only-child) { grid-template-columns:minmax(0,1fr); }
+.fc-columns { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:10px; margin:10px 0; align-items:start; }
 .fc-columns>div { min-width:0; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:4px 12px 8px; }
 .fc-columns>div>.fc-line:first-child,.fc-body>.fc-line { font-weight:650; color:var(--primary-dark); }
 .fc-line { display:flex; align-items:baseline; justify-content:space-between; padding:9px 0; gap:8px; }

@@ -1,3 +1,4 @@
+import { AmountField } from '../../components/AmountField'
 import { tripLabel } from '../settings/schema'
 import { useMemo, useState } from 'react'
 import { DatePicker } from '../../components/DatePicker'
@@ -14,7 +15,7 @@ import type { OriginFormState } from './originForm'
 
 const modes={zero:'ผ่อน 0%',fixed:'ยอดผ่อนตามธนาคาร',flat:'ดอกเบี้ยคงที่',reducing:'ลดต้นลดดอก',custom:'ตารางชำระเอง'}
 
-export function OriginFields({workspace,kind,form,onChange}:{workspace:Workspace;kind:'installmentPurchase'|'cashAdvance';form:OriginFormState;onChange:(patch:Partial<OriginFormState>)=>void}){
+export function OriginFields({workspace,kind,form,onChange,entry=false}:{entry?:boolean;workspace:Workspace;kind:'installmentPurchase'|'cashAdvance';form:OriginFormState;onChange:(patch:Partial<OriginFormState>)=>void}){
   const [issue,setIssue]=useState('')
   const categories=workspace.categories.items.filter(c=>c.type==='expense'&&!c.archived)
   const category=categories.find(c=>c.id===form.categoryId)
@@ -24,24 +25,24 @@ export function OriginFields({workspace,kind,form,onChange}:{workspace:Workspace
     try{return schedulePreview(originTerms(form,kind))}catch{return null}
   },[form,kind])
   return <div className="form-grid origin-form">
-    <label className="field full">{kind==='cashAdvance'?'ชื่อรายการ':'สินค้าหรือรายการ'}<input required maxLength={120} value={form.title} onChange={e=>onChange({title:e.target.value})}/></label>
-    <label className="field">{kind==='cashAdvance'?'ยอดถอน (บาท)':'ยอดซื้อ (บาท)'}<input required inputMode="decimal" value={form.amount} onChange={e=>onChange({amount:e.target.value})}/></label>
+    <label className="field full">{kind==='cashAdvance'?'ชื่อรายการ':'สินค้าหรือรายการ'} *<input required maxLength={120} placeholder={kind==='cashAdvance'?'เช่น เงินกู้ซ่อมบ้าน':'เช่น โทรศัพท์มือถือ'} value={form.title} onChange={e=>onChange({title:e.target.value})}/></label>
+    <AmountField initialFocus={entry} label={kind==='cashAdvance'?'ยอดถอน (บาท)':'ยอดซื้อ (บาท)'} value={form.amount} onChange={amount=>onChange({amount})}/>
     <DatePicker label={kind==='cashAdvance'?'วันที่ถอน':'วันที่ซื้อ'} value={form.date} onChange={date=>onChange({date})}/>
     <div className="full"><SearchSelect label="หมวดหมู่" required value={form.categoryId} options={categories.map(c=>({value:c.id,label:c.icon+' '+c.name}))} onChange={categoryId=>onChange({categoryId,subcategoryId:''})}/></div>
     {kind==='installmentPurchase'&&(category?.children.filter(c=>!c.archived).length??0)>0&&<SearchSelect label="หมวดหมู่ย่อย" value={form.subcategoryId} options={[{value:'',label:'ไม่ระบุ'},...(category?.children.filter(c=>!c.archived).map(c=>({value:c.id,label:c.name}))??[])]} onChange={subcategoryId=>onChange({subcategoryId})}/>}
     <SearchSelect label={kind==='cashAdvance'?'บัตรหรือวงเงิน':'บัตรเครดิต'} required value={form.methodId} options={cards.map(m=>({value:m.id,label:m.name,search:m.provider}))} onChange={methodId=>onChange({methodId})}/>
     <SearchSelect label={kind==='cashAdvance'?'บัญชีที่รับเงิน':'บัญชีที่ใช้จ่าย'} value={form.receiveMethodId} options={cashMethods.map(m=>({value:m.id,label:m.name}))} onChange={receiveMethodId=>onChange({receiveMethodId})}/>
-    {kind==='installmentPurchase'&&<label className="field">เงินดาวน์ (บาท)<input inputMode="decimal" value={form.down} onChange={e=>onChange({down:e.target.value})}/></label>}
-    {kind==='installmentPurchase'&&<label className="checkline"><input type="checkbox" checked={form.downPaid} onChange={e=>onChange({downPaid:e.target.checked})}/>จ่ายเงินดาวน์แล้ววันนี้</label>}
+    {kind==='installmentPurchase'&&<AmountField required={false} label="เงินดาวน์ (บาท)" value={form.down} onChange={down=>onChange({down})}/>}
+    {kind==='installmentPurchase'&&Number(form.down)>0&&<label className="checkline"><input type="checkbox" checked={form.downPaid} onChange={e=>onChange({downPaid:e.target.checked})}/>จ่ายเงินดาวน์แล้ววันนี้</label>}
     {kind==='installmentPurchase'&&<label className="field">งวดที่จ่ายก่อนเริ่มบันทึก<input type="number" min={0} max={60} value={form.prior??0} onChange={e=>onChange({prior:Number(e.target.value)})}/></label>}
-    <label className="field">จำนวนงวด<input type="number" min={1} max={60} required value={form.count} onChange={e=>onChange({count:Number(e.target.value)})}/></label>
+    <label className="field">จำนวนงวด *<input type="number" min={1} max={60} required value={form.count} onChange={e=>onChange({count:Number(e.target.value)})}/></label>
     <DatePicker label="ครบกำหนดงวดแรก" value={form.first} onChange={first=>onChange({first})}/>
     <SearchSelect label="วิธีคิดดอกเบี้ย" searchable={false} value={form.mode} options={Object.entries(modes).map(([value,label])=>({value,label}))} onChange={mode=>onChange({mode:mode as Installment['mode']})}/>
     {(form.mode==='flat'||form.mode==='reducing')&&<><label className="field">ดอกเบี้ย (%)<input inputMode="decimal" value={form.rate} onChange={e=>onChange({rate:e.target.value})}/></label><SearchSelect label="อัตราต่อ" searchable={false} value={form.ratePeriod} options={[{value:'year',label:'ปี'},{value:'month',label:'เดือน'}]} onChange={ratePeriod=>onChange({ratePeriod:ratePeriod as 'year'|'month'})}/></>}
-    <label className="field">ค่าธรรมเนียม (บาท)<input inputMode="decimal" value={form.fee} onChange={e=>onChange({fee:e.target.value})}/></label>
-    {form.mode==='fixed'&&<label className="field">ยอดผ่อนตามธนาคาร (บาท)<input required inputMode="decimal" value={form.installmentAmount} onChange={e=>onChange({installmentAmount:e.target.value})}/></label>}
-    <SearchSelect label="การชำระค่าธรรมเนียม" searchable={false} value={form.feeSettlement} options={kind==='cashAdvance'?[{value:'financed',label:'รวมในยอดผ่อน'},{value:'withheld',label:'หักจากเงินที่ได้รับ'},{value:'paidNow',label:'จ่ายวันนี้'}]:[{value:'financed',label:'รวมในยอดผ่อน'},{value:'paidNow',label:'จ่ายวันนี้'}]} onChange={feeSettlement=>onChange({feeSettlement:feeSettlement as OriginFormState['feeSettlement']})}/>
-    {(form.mode==='fixed'||form.mode==='custom')&&form.feeSettlement==='financed'&&<label className="checkline full"><input type="checkbox" checked={form.feeIncludedInConfirmed} onChange={e=>onChange({feeIncludedInConfirmed:e.target.checked})}/>ยอดตามธนาคารรวมค่าธรรมเนียมแล้ว</label>}
+    <AmountField required={false} label="ค่าธรรมเนียม (บาท)" value={form.fee} onChange={fee=>onChange({fee})}/>
+    {form.mode==='fixed'&&<AmountField label="ยอดผ่อนตามธนาคาร (บาท)" value={form.installmentAmount} onChange={installmentAmount=>onChange({installmentAmount})}/>}
+    {Number(form.fee)>0&&<SearchSelect label="การชำระค่าธรรมเนียม" searchable={false} value={form.feeSettlement} options={kind==='cashAdvance'?[{value:'financed',label:'รวมในยอดผ่อน'},{value:'withheld',label:'หักจากเงินที่ได้รับ'},{value:'paidNow',label:'จ่ายวันนี้'}]:[{value:'financed',label:'รวมในยอดผ่อน'},{value:'paidNow',label:'จ่ายวันนี้'}]} onChange={feeSettlement=>onChange({feeSettlement:feeSettlement as OriginFormState['feeSettlement']})}/>}
+    {Number(form.fee)>0&&(form.mode==='fixed'||form.mode==='custom')&&form.feeSettlement==='financed'&&<label className="checkline full"><input type="checkbox" checked={form.feeIncludedInConfirmed} onChange={e=>onChange({feeIncludedInConfirmed:e.target.checked})}/>ยอดตามธนาคารรวมค่าธรรมเนียมแล้ว</label>}
     {(form.mode==='fixed'||form.mode==='custom')&&<p className="small muted full">ยอดที่ยืนยันแล้วจะไม่ถูกจัดเป็นดอกเบี้ยทั้งก้อน หากผู้ให้บริการไม่ได้แยกเงินต้น ดอกเบี้ย และค่าธรรมเนียม</p>}
     {kind==='installmentPurchase'&&workspace.trips.items.some(t=>!t.archived)&&<SearchSelect label="ทริป (ไม่บังคับ)" value={form.tripId} options={[{value:'',label:'ไม่ระบุทริป'},...workspace.trips.items.filter(t=>!t.archived).map(t=>({value:t.id,label:tripLabel(t)}))]} onChange={tripId=>onChange({tripId})}/>}
     {form.mode==='custom'&&<label className="field full">ตารางงวด<textarea required rows={4} value={form.custom} onChange={e=>onChange({custom:e.target.value})} placeholder="2027-01-25,2000,2000,0,0"/></label>}

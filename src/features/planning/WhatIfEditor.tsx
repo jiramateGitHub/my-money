@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useDiscardMessage } from '../../components/useDiscardMessage'
+import { AmountField } from '../../components/AmountField'
 import { Editor } from '../../components/Editor'
 import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
@@ -31,10 +33,13 @@ export function WhatIfEditor({workspace,planning,original,onClose,onScenario}:{w
   const [planId,setPlanId]=useState(String(original?.payload.planId??planning.plans.find(p=>p.kind==='installment'&&p.status==='active')?.id??''))
   const [payoff,setPayoff]=useState(original?minorInput(Number(original.payload.payoffMinor??0)):'')
   const [fee,setFee]=useState(minorInput(Number(original?.payload.feeMinor??0)))
-  const [origin,setOrigin]=useState<OriginFormState>(()=>original?originFromScenario(original):emptyOriginForm(kind==='cashAdvance'?'cashAdvance':'installmentPurchase'))
+  const [purchase,setPurchase]=useState<OriginFormState>(()=>original?.kind==='installment'?originFromScenario(original):emptyOriginForm('installmentPurchase'))
+  const [advance,setAdvance]=useState<OriginFormState>(()=>original?.kind==='cashAdvance'?originFromScenario(original):emptyOriginForm('cashAdvance'))
+  const origin=kind==='cashAdvance'?advance:purchase
+  const setOrigin=kind==='cashAdvance'?setAdvance:setPurchase
   const methods=workspace.methods.items.filter(m=>!m.archived&&(kind==='paylater'?m.kind==='paylater':kind==='cashAdvance'||kind==='installment'?m.kind==='credit':true))
   const debts=planning.plans.filter(p=>p.kind==='installment'&&p.status==='active')
-  return <Editor title={original?'แก้ไขสถานการณ์':'ทดลองแผน'} description="การทดลองไม่เปลี่ยนรายการจริง ยอดหนี้ หรือรายงาน" onClose={onClose} saveLabel="เปรียบเทียบ" onSave={async()=>{
+  return <Editor validateFields discardMessage={useDiscardMessage(kind,name,amount,date,methodId,categoryId,planId,payoff,fee,purchase,advance)} title={original?'แก้ไขสถานการณ์':'ทดลองแผน'} description="การทดลองไม่เปลี่ยนรายการจริง ยอดหนี้ หรือรายงาน" onClose={onClose} saveLabel="เปรียบเทียบ" onSave={async()=>{
     if(!name.trim())throw Error('ระบุชื่อสถานการณ์')
     if(kind==='installment'||kind==='cashAdvance'){
       const form=origin
@@ -58,18 +63,18 @@ export function WhatIfEditor({workspace,planning,original,onClose,onScenario}:{w
     onScenario({...(original??auditNew()),id:original?.id??crypto.randomUUID(),name:name.trim(),kind,convertedId:original?.convertedId??null,payload:{amount:amountMinor,amountMinor,date,categoryId:category?.id??categoryId,methodId:methodId||null,billingMonth:date.slice(0,7),dueDate:date}})
   }}>
     <div className="form-grid">
-      <SearchSelect label="ประเภทการทดลอง" searchable={false} value={kind} options={kinds.map(k=>({value:k.value,label:k.label}))} onChange={value=>{setKind(value as Scenario['kind']);if(value===kind)return;if(value==='installment'||value==='cashAdvance')setOrigin(emptyOriginForm(value==='cashAdvance'?'cashAdvance':'installmentPurchase'))}}/>
-      <label className="field full">ชื่อสถานการณ์<input required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
+      <SearchSelect label="ประเภทการทดลอง" searchable={false} value={kind} options={kinds.map(k=>({value:k.value,label:k.label}))} onChange={value=>setKind(value as Scenario['kind'])}/>
+      <label className="field full">ชื่อสถานการณ์ *<input data-initial-focus placeholder="เช่น เปลี่ยนโทรศัพท์ปีหน้า" required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
       {(kind==='installment'||kind==='cashAdvance')&&<OriginFields workspace={workspace} kind={kind==='cashAdvance'?'cashAdvance':'installmentPurchase'} form={origin} onChange={patch=>setOrigin(old=>({...old,...patch}))}/>}
       {kind==='settlement'&&<>
         <SearchSelect label="หนี้ที่ยังผ่อน" value={planId} options={debts.map(p=>({value:p.id,label:p.name}))} onChange={setPlanId}/>
         <DatePicker label="วันที่ปิดหนี้" value={date} onChange={setDate}/>
-        <label className="field">ยอดปิดหนี้ที่ยืนยันแล้ว (บาท)<input required inputMode="decimal" value={payoff} onChange={e=>setPayoff(e.target.value)}/></label>
-        <label className="field">ค่าธรรมเนียมปิดหนี้ (บาท)<input inputMode="decimal" value={fee} onChange={e=>setFee(e.target.value)}/></label>
+        <AmountField label="ยอดปิดหนี้ที่ยืนยันแล้ว (บาท)" value={payoff} onChange={setPayoff}/>
+        <AmountField label="ค่าธรรมเนียมปิดหนี้ (บาท)" required={false} value={fee} onChange={setFee}/>
         <p className="notice full">ยอดปิดควรรวมงวดค้างวันนี้และงวดตั้งแต่วันปิด หักส่วนที่จ่ายแล้ว และไม่รวมงวดในใบแจ้งยอดบัตร งวดที่ถึงกำหนดระหว่างนี้ยังต้องจ่ายตามเดิม</p>
       </>}
       {kind!=='installment'&&kind!=='cashAdvance'&&kind!=='settlement'&&<>
-        <label className="field">จำนวนเงิน (บาท)<input required inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+        <AmountField label="จำนวนเงิน (บาท)" value={amount} onChange={setAmount}/>
         <DatePicker label="วันที่" value={date} onChange={setDate}/>
         {(kind==='paylater')&&<SearchSelect label="ผู้ให้บริการ" value={methodId} options={methods.map(m=>({value:m.id,label:m.name}))} onChange={setMethodId}/>}
         {kind!=='income'&&kind!=='paylater'&&<SearchSelect label="หมวดหมู่" value={categoryId} options={workspace.categories.items.filter(c=>c.type==='expense'&&!c.archived).map(c=>({value:c.id,label:c.name}))} onChange={setCategoryId}/>}

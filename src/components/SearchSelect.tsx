@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { ShowFieldErrors } from './fieldValidation'
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronDown, Search, Check } from 'lucide-react'
 import { useAnchoredPopover } from './useAnchoredPopover'
@@ -7,6 +8,8 @@ export type SelectOption={value:string;label:string;search?:string;disabled?:boo
 const normalize=(value:string)=>value.normalize('NFKC').trim().toLocaleLowerCase('th-TH')
 export function SearchSelect({label,value,options,onChange,placeholder='เลือก',disabled=false,required=false,searchable=true}:{label:string;value:string;options:SelectOption[];onChange:(value:string)=>void;placeholder?:string;disabled?:boolean;required?:boolean;searchable?:boolean}){
   const id=useId()
+  const missing=required&&!disabled&&!options.some(option=>option.value===value&&value&&!option.disabled)
+  const invalid=useContext(ShowFieldErrors)&&missing
   const {trigger,popup,open,setOpen,close}=useAnchoredPopover(disabled,{minWidth:200,maxHeight:286})
   const searchInput=useRef<HTMLInputElement>(null)
   const list=useRef<HTMLDivElement>(null)
@@ -71,9 +74,10 @@ export function SearchSelect({label,value,options,onChange,placeholder='เล�
   }
   return <div className="field select-field" onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))setOpen(false)}} onKeyDown={event=>{if(open&&event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}}}>
     <span id={id+'-label'}>{label}{required?' *':''}</span>
-    <button type="button" ref={trigger} className="select-trigger" disabled={disabled} aria-labelledby={id+'-label '+id+'-value'} aria-haspopup="listbox" aria-expanded={open} aria-controls={open?id+'-list':undefined} onClick={event=>toggle(event.detail===0)} onKeyDown={event=>{if((event.key==='ArrowDown'||event.key==='ArrowUp')&&!open){event.preventDefault();toggle(true)}}}>
+    <button type="button" ref={trigger} data-field-error={missing||undefined} aria-invalid={invalid||undefined} aria-describedby={invalid?id+'-error':undefined} className="select-trigger" disabled={disabled} aria-labelledby={id+'-label '+id+'-value'} aria-haspopup="listbox" aria-expanded={open} aria-controls={open?id+'-list':undefined} onClick={event=>toggle(event.detail===0)} onKeyDown={event=>{if((event.key==='ArrowDown'||event.key==='ArrowUp')&&!open){event.preventDefault();toggle(true)}}}>
       <span id={id+'-value'} className={selected?'':'muted'}>{selected?.label??placeholder}</span><ChevronDown size={17}/>
     </button>
+    {invalid&&<span id={id+'-error'} className="amount-error" role="alert">กรุณาเลือก{label}</span>}
     {open&&<div className="anchored-popup select-popup" ref={popup} popover="auto" tabIndex={-1}>
       <div>
         {searchable&&<div className="select-search">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Editor } from '../../components/Editor'
 import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
@@ -14,7 +14,7 @@ import { applyPaste, insertMissingMonths, parsePayLaterAmount } from './paylater
 type RowState={month:string;original:number|null;paid:number;remaining:number;amount:string;dueDate:string;unlockPaid:boolean}
 type ProviderDraft={months:string[];drafts:Record<string,Partial<RowState>>;dirty:boolean}
 
-export function PayLaterEditor({workspace,data,methodId,conversion,onClose,save}:{workspace:Workspace;data:PlanningData;methodId?:string;conversion?:{billingMonth:string;amountMinor:number;dueDate:string};onClose:()=>void;save:(methodId:string,rows:PayLaterRow[])=>Promise<void>}){
+export function PayLaterEditor({workspace,data,methodId,conversion,onClose,onDismiss,onBack,discardMessage,save}:{onBack?:()=>void;discardMessage?:string;workspace:Workspace;data:PlanningData;methodId?:string;conversion?:{billingMonth:string;amountMinor:number;dueDate:string};onClose:()=>void;onDismiss?:()=>void;save:(methodId:string,rows:PayLaterRow[])=>Promise<void>}){
   const providers=workspace.methods.items.filter(m=>m.kind==='paylater'&&!m.archived)
   const [provider,setProvider]=useState(methodId&&providers.some(m=>m.id===methodId)?methodId:providers[0]?.id??'')
   const method=providers.find(m=>m.id===provider)
@@ -34,9 +34,6 @@ export function PayLaterEditor({workspace,data,methodId,conversion,onClose,save}
   const months=current.months
   const drafts=current.drafts
   const dirty=Object.values(store).some(item=>item.dirty)
-  const dirtyRef=useRef(dirty)
-  const savedRef=useRef(false)
-  useEffect(()=>{dirtyRef.current=dirty},[dirty])
   const [warning,setWarning]=useState('')
   const [showPaid,setShowPaid]=useState(false)
   const [startMonth,setStartMonth]=useState(months[0]??currentMonth())
@@ -88,14 +85,21 @@ export function PayLaterEditor({workspace,data,methodId,conversion,onClose,save}
     const others=providers.filter(p=>p.id!==provider&&store[p.id]?.dirty).map(p=>p.name)
     if(others.length&&!confirm('บันทึกเฉพาะ '+method?.name+' และทิ้งยอดที่ยังไม่บันทึกของ '+others.join(', ')+' หรือไม่?'))throw Error('เลือกผู้ให้บริการที่ต้องการบันทึกก่อนปิด')
     await save(provider,payload)
-    savedRef.current=true
-    update({dirty:false})
   }
-  function close(){
-    if(savedRef.current||!dirtyRef.current||confirm('มีการแก้ไขที่ยังไม่บันทึก ต้องการปิดหรือไม่?'))onClose()
+  const invalid=parsed.some(r=>r.value===undefined)
+  function back(){
+    if(!dirty||confirm('ทิ้งการแก้ไขยอดบิลและกลับไปรายการเดิมหรือไม่?'))onBack?.()
   }
   const visible=rows.filter(row=>showPaid||!(row.paid>0&&row.remaining===0)||drafts[row.month])
-  return <Editor title="ยอดบิลรายเดือน" description="กรอกยอดเต็มของบิลแต่ละเดือน ไม่ต้องบันทึกทีละสินค้า" onClose={close} onSave={submit} saveLabel="บันทึก" summary={<div className="monthly-total" role="status"><span>ยอดเดิม {money(originalTotal)} · ยอดล่าสุด {money(latestTotal)}</span><strong>ภาระ{latestTotal-originalTotal>=0?'เพิ่มขึ้น ':'ลดลง '}{money(Math.abs(latestTotal-originalTotal))}</strong></div>}>
+  return <Editor title="ยอดบิลรายเดือน" description="กรอกยอดเต็มของบิลแต่ละเดือน ไม่ต้องบันทึกทีละสินค้า"
+    onClose={onClose} onDismiss={onDismiss} onBack={onBack?back:undefined} onSave={submit} saveDisabled={invalid||!changed.length}
+    discardMessage={discardMessage||(dirty?'ทิ้งยอดบิลที่ยังไม่ได้บันทึกหรือไม่?':undefined)}
+    summary={<div className="monthly-total" role="status">
+      {invalid?<strong>ตรวจยอดบิลที่กรอก</strong>:<>
+        <strong>รวมยอดล่าสุด {money(latestTotal)}</strong>
+        <span>{changed.length?'เปลี่ยน '+changed.length+' เดือน · ':''}{latestTotal===originalTotal?'ยอดคงเดิม':'ภาระ'+(latestTotal>originalTotal?'เพิ่มขึ้น ':'ลดลง ')+money(Math.abs(latestTotal-originalTotal))}</span>
+      </>}
+    </div>}>
     <div className="paylater-editor" onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}>
       {!providers.length?<p className="notice">ยังไม่มีผู้ให้บริการ Pay Later กรุณาเพิ่มในตั้งค่า</p>:<>
         <SearchSelect disabled={!!conversion} label="ผู้ให้บริการ" value={provider} options={providers.map(m=>({value:m.id,label:m.name,search:m.provider}))} onChange={id=>{
@@ -123,14 +127,13 @@ export function PayLaterEditor({workspace,data,methodId,conversion,onClose,save}
           return <div className={'paylater-row '+state+(paidState?' '+paidState:'')} key={row.month}>
             <div><strong>{monthLabel(row.month)}</strong><p className="small muted">{state==='new'?'เดือนใหม่':state==='edited'?'แก้ไขแล้ว':state==='omitted'?'คงยอดเดิม':row.original===null?'ยังไม่มียอด':''}{paidState==='paid'?' · ชำระครบ':paidState==='partial'?' · จ่ายบางส่วน':''}{overdue?' · เกินกำหนด':''}{row.amount.trim()==='0'||row.amount.trim()==='0.00'?' · ศูนย์โดยตั้งใจ':''}</p></div>
             <span><small>ยอดเดิม</small>{row.original===null?'—':money(row.original)}</span>
-            <label className="field">ยอดบิลเต็ม (บาท)<input ref={el=>{if(el)inputs.current.set(row.month,el);else inputs.current.delete(row.month)}} inputMode="decimal" value={row.amount} aria-label={'ยอดบิล '+monthLabel(row.month)} onChange={e=>patch(row.month,{amount:e.target.value})} onPaste={e=>{e.preventDefault();paste(i,e.clipboardData.getData('text'))}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();inputs.current.get(visible[position+1]?.month)?.focus()}}}/></label>
+            <label className="field">ยอดบิลเต็ม (บาท)<input data-initial-focus={position===0||undefined} aria-invalid={value===undefined} ref={el=>{if(el)inputs.current.set(row.month,el);else inputs.current.delete(row.month)}} inputMode="decimal" value={row.amount} aria-label={'ยอดบิล '+monthLabel(row.month)} onChange={e=>patch(row.month,{amount:e.target.value})} onPaste={e=>{e.preventDefault();paste(i,e.clipboardData.getData('text'))}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();inputs.current.get(visible[position+1]?.month)?.focus()}}}/>{value===undefined&&<span className="amount-error">กรอกยอดตั้งแต่ 0 บาท ทศนิยมไม่เกินสองตำแหน่ง</span>}</label>
             <DatePicker label="ครบกำหนด" value={row.dueDate} min={row.month+'-01'} max={dateAt(shiftMonth(row.month,1),31)} onChange={dueDate=>patch(row.month,{dueDate})}/>
             {row.paid>0&&<p className="small muted full">จ่ายแล้ว {money(row.paid)} · คงเหลือ {money(Math.max(0,(typeof value==='number'?value:row.original??0)-row.paid))}</p>}
             {paidState==='paid'&&<label className="checkline full"><input type="checkbox" checked={row.unlockPaid} onChange={e=>patch(row.month,{unlockPaid:e.target.checked})}/>ยืนยันแก้เดือนที่ชำระครบแล้ว</label>}
           </div>
         })}
         <button type="button" className="button" onClick={addMonth}>เพิ่มเดือน</button>
-        <p className="small muted">รวมยอดล่าสุด {money(latestTotal)} · เปลี่ยน {changed.length} เดือน</p>
       </>}
     </div>
   </Editor>
