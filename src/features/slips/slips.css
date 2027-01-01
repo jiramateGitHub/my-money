@@ -24,6 +24,8 @@
   .slip-picture:has([aria-expanded=true])+.slip-review { grid-column:1/-1; }
 }
 .slip-loading,.slip-message { padding:16px;color:var(--muted); }
+.slip-loading { align-items:flex-start; }
+.slip-reading,.slip-read-status { display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--muted); }
 .slip-dialog form.slip-review { max-height:none;min-width:0;gap:12px;padding:16px 18px 0; }
 .slip-review fieldset { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0; }
 .slip-review .full,.slip-confirm { grid-column:1/-1;min-width:0;overflow-wrap:anywhere; }

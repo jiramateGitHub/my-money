@@ -71,3 +71,43 @@ test('KTB and K PLUS can share a reference and a self transfer can be skipped wi
   await expect(page.getByText('KBank → กสิกรไทย')).toBeVisible()
   await expect(page.getByText(/saved|linked|paid/)).toHaveCount(0)
 })
+
+test('retrying the same slip fills missing OCR fields and preserves edits even after a failed attempt',async({page})=>{
+  await page.goto('/e2e/harness.html?view=slips')
+  await page.route('**/features/slips/read.ts*',route=>route.fulfill({contentType:'text/javascript',body:`
+    let opened=0,partialRetries=0
+    export async function openReader(){
+      if(++opened===1)throw Error('language load failed')
+      return {close(){},async read(file,retry){
+        if(file.name!=='retry.png'||!retry)throw Error('expected retry of the original file')
+        if(!retry.previous)return {code:'004',amount:'',date:'',time:'15:30',bank:'กสิกรไทย',heading:'โอนเงินสำเร็จ',
+          sender:'',payee:'',fee:'0.00',qr:'TEST00000012',printed:'TEST00000012'}
+        if(++partialRetries===1)throw Error('worker failed during retry')
+        if(opened!==3)throw Error('expected a fresh worker')
+        return {...retry.previous,amount:'427.22',date:'2026-12-10'}
+      }}
+    }
+  `}))
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])
+  await page.locator('input[multiple]').setInputFiles({name:'retry.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
+  const retry=page.getByRole('button',{name:'อ่านสลิปอีกครั้ง'})
+  const amount=page.getByLabel('ยอดเงิน (บาท)')
+  const date=page.getByLabel('วันที่',{exact:true})
+  await expect(page.getByText(/อ่านรูปไม่ได้/)).toBeVisible()
+  await retry.click()
+  await expect(page.getByText(/อ่านยอดเงินและวันที่ไม่ออก/)).toBeVisible()
+  await expect(date).toHaveValue('')
+  await amount.fill('432.10')
+  await page.getByRole('combobox',{name:'หมวดหมู่',exact:true}).selectOption('food')
+
+  await retry.click()
+  await expect(page.getByText(/อ่านรูปไม่ได้/)).toBeVisible()
+  await expect(amount).toHaveValue('432.10')
+  await retry.click()
+  await expect(date).toHaveValue('2026-12-10')
+  await expect(amount).toHaveValue('432.10')
+  await expect(retry).toHaveCount(0)
+  await page.getByRole('button',{name:'ตรวจรายการซ้ำ'}).click()
+  await page.getByRole('button',{name:/ยืนยันรายจ่าย/}).click()
+  await expect(page.getByText('saved 43210 2026-12-10')).toBeVisible()
+})

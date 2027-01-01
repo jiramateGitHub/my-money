@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Camera, Check, FileImage, LoaderCircle, ScanLine, ShieldCheck, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Camera, Check, FileImage, LoaderCircle, RotateCw, ScanLine, ShieldCheck, X } from 'lucide-react'
 import { bangkokToday, dateLabel } from '../../lib/dates'
 import { money, parseMinor } from '../../lib/money'
 import { dataError } from '../../lib/errors'
@@ -21,7 +21,7 @@ type Props={
   check?:typeof checkSlip
   close:()=>void
 }
-type Item={id:string;url:string;result?:SlipRead;error?:string}
+type Item={id:string;url:string;file:File;reading:boolean;result?:SlipRead;error?:string}
 type Reader=Awaited<ReturnType<typeof import('./read').openReader>>
 
 export function SlipDialog(props:Props){
@@ -49,6 +49,33 @@ export function SlipDialog(props:Props){
       void reader.current?.close()
     }
   },[])
+  function enqueue(item:Item,retry=false){
+    const {id,url,file,result:previous}=item
+    queue.current=queue.current.then(async()=>{
+      if(!urls.current.has(url))return
+      try{
+        if(!reader.current)reader.current=await (await import('./read')).openReader()
+        if(!urls.current.size){void reader.current.close();reader.current=null;return}
+        if(!urls.current.has(url))return
+        const result=await reader.current.read(file,retry?{previous}:undefined)
+        setItems(old=>old.map(i=>i.id===id?{...i,result,reading:false,error:undefined}:i))
+      }catch(err){
+        const imageError=err instanceof Error&&err.message.startsWith('ใช้ภาพ')
+        if(!imageError){
+          const failed=reader.current
+          reader.current=null
+          void failed?.close()
+        }
+        const error=imageError?err.message:'อ่านรูปไม่ได้ ลองอ่านอีกครั้ง ตรวจการเชื่อมต่อ หรือใช้ภาพต้นฉบับ'
+        setItems(old=>old.map(i=>i.id===id?{...i,error,reading:false}:i))
+      }
+    })
+  }
+  function retry(item:Item){
+    if(busy||item.reading)return
+    setItems(old=>old.map(i=>i.id===item.id?{...i,reading:true}:i))
+    enqueue(item,true)
+  }
   function add(files:FileList|null){
     if(busy||!files?.length)return
     const valid=Array.from(files).filter(f=>/^image\/(png|jpe?g|webp)$/i.test(f.type)&&f.size<=15*1024*1024)
@@ -57,20 +84,9 @@ export function SlipDialog(props:Props){
     for(const file of incoming){
       const id=crypto.randomUUID(),url=URL.createObjectURL(file)
       urls.current.add(url)
-      setItems(old=>[...old,{id,url}])
-      queue.current=queue.current.then(async()=>{
-        if(!urls.current.has(url))return
-        try{
-          if(!reader.current)reader.current=await (await import('./read')).openReader()
-          if(!urls.current.size){void reader.current.close();reader.current=null;return}
-          if(!urls.current.has(url))return
-          const result=await reader.current.read(file)
-          setItems(old=>old.map(i=>i.id===id?{...i,result}:i))
-        }catch(err){
-          const error=err instanceof Error&&err.message.startsWith('ใช้ภาพ')?err.message:'อ่านรูปไม่ได้ ลองใช้ภาพต้นฉบับ หรือตรวจการเชื่อมต่อเพื่อโหลดชุดภาษา'
-          setItems(old=>old.map(i=>i.id===id?{...i,error}:i))
-        }
-      })
+      const item={id,url,file,reading:true}
+      setItems(old=>[...old,item])
+      enqueue(item)
     }
   }
   function remove(item:Item){
@@ -104,34 +120,46 @@ export function SlipDialog(props:Props){
     </div>:<>
       <div className="slip-strip">{items.map((i,n)=><button key={i.id} type="button" disabled={busy}
         aria-pressed={current.id===i.id} onClick={()=>{setActive(i.id);setZoom('')}}>
-        {n+1} · {i.error?'อ่านไม่ได้':i.result?i.result.amount?money(parseMinor(i.result.amount)):'ตรวจยอด':'กำลังอ่าน'}
+        {n+1} · {i.reading?'กำลังอ่าน':i.result?i.result.amount?money(parseMinor(i.result.amount)):'ตรวจยอด':'อ่านไม่ได้'}
       </button>)}{buttons}</div>
-      {items.map((item,index)=><div className="slip-layout" key={item.id} hidden={item!==current}>
-        <div className="slip-picture">
-          {item===current&&<button type="button" className="slip-original" data-bank={item.result?.code} aria-expanded={zoom===item.id}
-            onClick={()=>setZoom(zoom===item.id?'':item.id)}>
-            <span><img alt="สลิปต้นฉบับ" src={item.url}/></span>
-            <small>{zoom===item.id?'ย่อรูป':'ดูสลิปเต็มใบ'}</small>
-          </button>}
-          <button type="button" className="button compact" disabled={busy} onClick={()=>remove(item)}>นำรูปออก</button></div>
-        {item.result?<Review {...props} read={item.result} busy={busy} setBusy={setBusy} done={done} skip={()=>remove(item)}
-          repeated={!!item.result.qr&&items.slice(0,index).some(i=>i.result?.code===item.result?.code&&i.result?.qr.toUpperCase()===item.result?.qr.toUpperCase())}/>:
-          <p className="slip-loading" role="status">{item.error??<><LoaderCircle className="animate-spin"/>กำลังอ่านบนเครื่อง… ครั้งแรกอาจใช้เวลาสักครู่</>}</p>}
-      </div>)}
+      {items.map((item,index)=>{
+        const missing=item.result&&[!item.result.amount&&'ยอดเงิน',!item.result.date&&'วันที่'].filter(Boolean).join('และ')
+        const readStatus=item.reading?<p className="slip-reading" role="status"><LoaderCircle className="animate-spin" size={17}/>
+          {item.result||item.error?'กำลังอ่านสลิปอีกครั้ง…':'กำลังอ่านบนเครื่อง… ครั้งแรกอาจใช้เวลาสักครู่'}</p>:
+          (item.error||missing)&&<div className="slip-read-status">
+            <p role="status">{item.error||`อ่าน${missing}ไม่ออก กรอกเองหรือลองอ่านอีกครั้งได้`}</p>
+            <button type="button" className="button compact" disabled={busy} onClick={()=>retry(item)}><RotateCw size={16}/>อ่านสลิปอีกครั้ง</button>
+          </div>
+        return <div className="slip-layout" key={item.id} hidden={item!==current}>
+          <div className="slip-picture">
+            {item===current&&<button type="button" className="slip-original" data-bank={item.result?.code} aria-expanded={zoom===item.id}
+              onClick={()=>setZoom(zoom===item.id?'':item.id)}>
+              <span><img alt="สลิปต้นฉบับ" src={item.url}/></span>
+              <small>{zoom===item.id?'ย่อรูป':'ดูสลิปเต็มใบ'}</small>
+            </button>}
+            <button type="button" className="button compact" disabled={busy} onClick={()=>remove(item)}>นำรูปออก</button>
+          </div>
+          {item.result?<Review {...props} read={item.result} reading={item.reading} readStatus={readStatus} busy={busy} setBusy={setBusy} done={done} skip={()=>remove(item)}
+            repeated={!!item.result.qr&&items.slice(0,index).some(i=>i.result?.code===item.result?.code&&i.result?.qr.toUpperCase()===item.result?.qr.toUpperCase())}/>:
+            <div className="slip-loading">{readStatus}</div>}
+        </div>
+      })}
     </>}
     {message&&<p role="status" className="slip-message">{message}</p>}
   </dialog>
 }
 
 type Kind='income'|'expense'|'payment'|'self'
-type ReviewProps=Props&{read:SlipRead;busy:boolean;setBusy:(busy:boolean)=>void;done:()=>void;skip:()=>void;repeated:boolean}
-function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkSlip,busy,setBusy,done,skip,repeated}:ReviewProps){
+type ReviewProps=Props&{read:SlipRead;reading:boolean;readStatus:ReactNode;busy:boolean;setBusy:(busy:boolean)=>void;done:()=>void;skip:()=>void;repeated:boolean}
+function Review({workspace:ws,history,events,read,reading,readStatus,uid,save,pay,link,check=checkSlip,busy,setBusy,done,skip,repeated}:ReviewProps){
   const predicted=classify(read.sender,read.payee,read.toBank)
   const sourceName=bankNames[read.code]
   const fallbackTitle='โอนเงิน '+sourceName
   const [kind,setKind]=useState<Kind>(predicted)
-  const [amount,setAmount]=useState(read.amount)
-  const [date,setDate]=useState(read.date)
+  const [amountDraft,setAmount]=useState<string>()
+  const [dateDraft,setDate]=useState<string>()
+  const amount=amountDraft??read.amount
+  const date=dateDraft??read.date
   const [time,setTime]=useState(read.time)
   const [ref,setRef]=useState(read.qr||read.printed)
   const [title,setTitle]=useState(read.payee.slice(0,120))
@@ -161,7 +189,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
   const blocked=read.foreign||repeated
   const label=kind==='payment'?'ชำระบิล':kind==='income'?'รายรับ':'รายจ่าย'
   async function submit(){
-    if(lock.current||blocked||kind==='self'||review?.duplicate)return
+    if(lock.current||reading||blocked||kind==='self'||review?.duplicate)return
     lock.current=true;setBusy(true);setError('')
     try{
       const minor=parseMinor(amount)
@@ -210,6 +238,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
           <label className="checkline"><input type="radio" name="existing" checked={choice==='new'} onChange={()=>setChoice('new')}/>เป็นคนละรายการ ยืนยันเพิ่มยอดใหม่</label></>:<p className="success-text">ไม่พบเลขที่รายการซ้ำหรือยอดตรงกันในวันที่เลือก</p>}
       </div>:<>
         <p className="full small muted">{sourceName}{read.toBank&&' → '+read.toBank}{read.toDigits&&' ••• '+read.toDigits}</p>
+        {readStatus&&<div className="full">{readStatus}</div>}
         <label className="field full slip-amount">ยอดเงิน (บาท)<input required inputMode="decimal" value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value)}/></label>
         {read.fee!=='0.00'&&<p className="notice full">ตรวจค่าธรรมเนียม {read.fee} ระบบไม่บวกเพิ่มให้</p>}
         <label className="field">วันที่<input type="date" required max={bangkokToday()} value={date} onChange={e=>setDate(e.target.value)}/></label>
@@ -238,7 +267,7 @@ function Review({workspace:ws,history,events,read,uid,save,pay,link,check=checkS
     <div className="slip-actions">
       {review&&<button type="button" className="button" disabled={busy} onClick={()=>{setReview(null);setError('')}}>แก้ไข</button>}
       {kind==='self'&&<button type="button" className="button primary" disabled={busy} onClick={skip}>โอนให้ตัวเอง · ข้ามโดยไม่เพิ่มยอด</button>}
-      {kind!=='self'&&!review?.duplicate&&<button type="submit" className="button primary" disabled={busy||!!review&&!choice}>
+      {kind!=='self'&&!review?.duplicate&&<button type="submit" className="button primary" disabled={busy||reading||!!review&&!choice}>
         {busy?<LoaderCircle className="animate-spin" size={17}/>:<Check size={17}/>}{review?existing?'เชื่อมรายการเดิม':'ยืนยัน'+label+' '+money(review.minor):'ตรวจรายการซ้ำ'}</button>}
     </div>
   </form>
