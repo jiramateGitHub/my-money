@@ -27,7 +27,7 @@ export async function openReader(){
     const qr=decoded?.ref??''
     const crop=document.createElement('canvas')
     const c=crop.getContext('2d',{willReadFrequently:true})!
-    async function line(x:number,y:number,right:number,bottom:number,chars='',contrast=true,alternate=false){
+    async function line(x:number,y:number,right:number,bottom:number,chars='',contrast=true,alternate=false,mode=PSM.SINGLE_LINE){
       const width=right-x,height=bottom-y
       if(alternate){
         const scaledWidth=Math.ceil(width*1.5),scaledHeight=Math.ceil(height*1.5),padding=12
@@ -46,9 +46,9 @@ export async function openReader(){
         }
         c.putImageData(p,0,0)
       }
-      await worker.setParameters({tessedit_pageseg_mode:PSM.SINGLE_LINE,tessedit_char_whitelist:chars})
+      await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:chars})
       const {data}=await worker.recognize(crop)
-      return data.text.trim().replace(/(?<=[ก-๛.])\s+(?=[ก-๛.])/g,'').replace(/ํา/g,'ำ')
+      return data.text.trim().replace(/(?<=[ก-๛.])[^\S\r\n]+(?=[ก-๛.])/g,'').replace(/ํา/g,'ำ')
     }
     const digits='0123456789'
     const validTime=(value:string)=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value)?value:''
@@ -72,13 +72,24 @@ export async function openReader(){
     const readAmount=async()=>slipMoney(ktb
       ?await line(330,958,865,1045,digits+'.,',!alternate,alternate)
       :await line(110,911,706,991,digits+'.,',!alternate,alternate))
-    const readDate=async()=>slipDate(ktb
-      ?await line(582,1130,821,1195,'',alternate,alternate)
-      :await line(177,140,406,211,'',alternate,alternate))
+    async function readDate(){
+      if(!alternate){
+        await worker.reinitialize('tha')
+        return slipDate(ktb?await line(582,1130,821,1195,'',false):await line(177,140,406,211,'',false))
+      }
+      await worker.reinitialize('tha+eng')
+      // Read the entire timestamp row, where the date can extend beyond the original crop.
+      const row=ktb?await line(535,1128,970,1212,'',false,true):await line(120,138,750,250,'',false,true)
+      const date=slipDate(row)
+      if(date)return date
+      const text=ktb?await line(510,1110,974,1230,'',true,true,PSM.SPARSE_TEXT):await line(100,120,820,266,'',true,true,PSM.SPARSE_TEXT)
+      const dates=[...new Set(text.split('\n').map(slipDate).filter(Boolean))]
+      return dates.length===1?dates[0]:''
+    }
     if(previous){
       let {amount,date}=previous
       if(!amount){await worker.reinitialize('eng');amount=await readAmount()}
-      if(!date){await worker.reinitialize('tha');date=await readDate()}
+      if(!date)date=await readDate()
       return {...previous,amount,date}
     }
     if(ktb){
@@ -89,8 +100,8 @@ export async function openReader(){
       const printed=await line(352,310,710,372,'',false)
       const account=await line(175,868,490,921,digits+'Xx-')
       const toDigits=/^[Xx-]+(\d{3}-\d)$/.exec(account)?.[1]
-      await worker.reinitialize('tha')
       const date=await readDate()
+      if(alternate)await worker.reinitialize('tha')
       const bank=await line(178,531,470,592)
       const toBank=await line(178,807,470,868)
       const sender=await line(175,463,920,530)
@@ -105,8 +116,8 @@ export async function openReader(){
     const fee=slipMoney(await line(350,1071,706,1135,digits+'.,'))
     const time=await line(407,140,542,211,digits+':')
     const printed=await line(100,1210,800,1275,digits+'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
-    await worker.reinitialize('tha')
     const date=await readDate()
+    if(alternate)await worker.reinitialize('tha')
     const heading=await line(180,43,650,138)
     const bank=source||await line(180,392,650,461)
     const sender=await line(180,310,800,390)

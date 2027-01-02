@@ -28,8 +28,16 @@ it('keeps satang and rejects ambiguous amounts',()=>{
 it('normalizes Buddhist dates and leaves ambiguous dates for review',()=>{
   expect(slipDate('26 ธ. ค. 69')).toBe('2026-12-26')
   expect(slipDate('1 ม.ค. 2569')).toBe('2026-01-01')
+  expect(slipDate('วันที่ ๒๖ ธ ค ๖๙ - ๑๕:๓๐ น.')).toBe('2026-12-26')
+  expect(slipDate('26 ธันวาคม 2569 เวลา 15.30 น.')).toBe('2026-12-26')
+  expect(slipDate('26 Dec 2026 15:30')).toBe('2026-12-26')
+  expect(slipDate('10 ธ . ค , 69 15:30')).toBe('2026-12-10')
   expect(slipDate('31 ก.พ. 69')).toBe('')
   expect(slipDate('26 5.A. 69')).toBe('')
+  expect(slipDate('26 Dec 69')).toBe('')
+  expect(slipDate('03/04/69')).toBe('')
+  expect(slipDate('26 ธ.ค. 69 25:30')).toBe('')
+  expect(slipDate('26 ธ.ค. 69 27 ธ.ค. 69')).toBe('')
 })
 it('routes possible internal transfers and Pay Later separately',()=>{
   expect(classify('นาย ก','นายก')).toBe('self')
