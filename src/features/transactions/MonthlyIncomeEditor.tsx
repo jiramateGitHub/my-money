@@ -8,16 +8,17 @@ import { minorInput, money, parseMinor } from '../../lib/money'
 import type { Workspace } from '../settings/schema'
 import { makeFields, sumMinor } from './domain'
 import type { EntryDraft, EntryFields } from './domain'
+import { EntryTitleField, type TitleHistory } from './EntryTitleField'
 
 type Override={amount?:string;date?:string;skip?:boolean;pending?:boolean}
 export type MonthlyDraft={start:string;end:string;day:string;base:string;role:string;title:string;category:string;method:string;changes:Record<string,Override>}
-type Props={resume?:MonthlyDraft;discardMessage?:string;workspace:Workspace;draft:EntryDraft;initialAmount:string;onSingle:(values?:MonthlyDraft)=>void;onClose:()=>void;onDismiss?:()=>void;save:(rows:EntryFields[])=>Promise<void>}
+type Props={titleHistory:TitleHistory;resume?:MonthlyDraft;discardMessage?:string;workspace:Workspace;draft:EntryDraft;initialAmount:string;onSingle:(values?:MonthlyDraft)=>void;onClose:()=>void;onDismiss?:()=>void;save:(rows:EntryFields[])=>Promise<void>}
 
 function amountValue(value:string){
   try{return parseMinor(value)||null}catch{return null}
 }
 
-export function MonthlyIncomeEditor({workspace,draft,initialAmount,resume,discardMessage,onSingle,onClose,onDismiss,save}:Props){
+export function MonthlyIncomeEditor({titleHistory,workspace,draft,initialAmount,resume,discardMessage,onSingle,onClose,onDismiss,save}:Props){
   const {finance}=workspace
   const today=bangkokToday(),month=draft.date.slice(0,7)
   const [start,setStart]=useState(resume?.start??(month.slice(0,4)+'-01'))
@@ -93,7 +94,7 @@ export function MonthlyIncomeEditor({workspace,draft,initialAmount,resume,discar
     <div className="monthly-income" onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement&&!e.target.closest('.anchored-popup'))e.preventDefault()}}>
       <div className="period-presets"><button type="button" className="button" aria-pressed="false" onClick={()=>onSingle(changed?values:undefined)}>ครั้งเดียว</button><button type="button" className="button" aria-pressed="true">หลายเดือน</button></div>
       <div className="monthly-grid">
-        <label className="field"><span className="required-label">ชื่อรายการ</span><input data-initial-focus="" required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+        <EntryTitleField {...titleHistory} type="income" required initialFocus value={title} onChange={setTitle}/>
         <SearchSelect label="หมวดหมู่" required value={category} options={workspace.categories.items.filter(c=>c.type==='income'&&!c.archived).map(c=>({value:c.id,label:c.icon+' '+c.name}))} onChange={id=>{setCategory(id);setRole(id===finance.salaryCategoryId?'salary':'other')}}/>
         <SearchSelect label="การนับในประมาณการ" searchable={false} value={role} onChange={setRole} options={[{value:'salary',label:'แทนเงินเดือน'},{value:'extra',label:'แทนรายได้ประจำอื่น'},{value:'other',label:'รายรับเพิ่มเติม'}]}/>
         <SearchSelect label="วิธีรับเงิน" value={method} onChange={setMethod} options={[{value:'',label:'ไม่ระบุ'},...workspace.methods.items.filter(m=>!m.archived&&m.kind!=='credit').map(m=>({value:m.id,label:m.name}))]}/>

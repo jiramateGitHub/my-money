@@ -1,7 +1,7 @@
 import { expect,test } from '@playwright/test'
 
 test('local K PLUS review keeps drafts, checks before saving and supports narrow screens',async({page})=>{
-  await page.goto('/e2e/harness.html?view=slips')
+  await page.goto('/e2e/harness.html?view=slips&state=title-history')
   const data=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
     canvas.width=1110;canvas.height=1400
@@ -15,7 +15,7 @@ test('local K PLUS review keeps drafts, checks before saving and supports narrow
   await page.route('**/features/slips/read.ts*',route=>route.fulfill({contentType:'text/javascript',body:`
     export async function openReader(){return {close(){},async read(file){
       return {code:'004',amount:'427.22',date:'2026-12-10',time:'15:30',bank:'กสิกรไทย',heading:'โอนเงินสำเร็จ',
-        sender:'',payee:'',fee:'0.00',qr:'TEST000000'+file.size,printed:'TEST000000'+file.size}
+        sender:'',payee:'ชื่อจาก OCR',fee:'0.00',qr:'TEST000000'+file.size,printed:'TEST000000'+file.size}
     }}}
   `}))
   const sample={name:'one.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')}
@@ -27,6 +27,15 @@ test('local K PLUS review keeps drafts, checks before saving and supports narrow
     expect(await page.locator('.slip-layout:visible').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
   }
   await amount.fill('432.10')
+  const title=page.getByRole('combobox',{name:'ชื่อรายการ (ไม่บังคับ)'})
+  await expect(title).toHaveValue('ชื่อจาก OCR')
+  await page.getByRole('button',{name:'ล้างชื่อ'}).click()
+  await expect(title).toBeFocused()
+  await expect(title).toHaveValue('')
+  await page.getByRole('button',{name:'เลือกจากประวัติ'}).click()
+  await page.getByRole('option',{name:'ร้านข้าวประจำ'}).click()
+  await expect(title).toHaveValue('ร้านข้าวประจำ')
+  await expect(amount).toHaveValue('432.10')
   const confirmation=page.waitForEvent('dialog')
   page.once('dialog',d=>d.dismiss())
   await page.keyboard.press('Escape')
@@ -36,9 +45,10 @@ test('local K PLUS review keeps drafts, checks before saving and supports narrow
   await expect(page.getByText('สลิปซ้ำกับใบก่อนหน้าในชุดนี้')).toBeVisible()
   await page.locator('.slip-strip button').first().click()
   await expect(amount).toHaveValue('432.10')
-  await page.getByRole('combobox',{name:'หมวดหมู่',exact:true}).selectOption('food')
+  await page.getByRole('combobox',{name:/^หมวดหมู่/}).selectOption('food')
   await page.getByRole('button',{name:'ตรวจรายการซ้ำ'}).click()
   await expect(page.getByText('ตรวจสอบก่อนบันทึก')).toBeVisible()
+  await expect(page.getByText('รายจ่าย · ร้านข้าวประจำ')).toBeVisible()
   await expect(page.getByText(/saved/)).toHaveCount(0)
   await page.getByRole('button',{name:/ยืนยันรายจ่าย/}).click()
   await expect(page.getByText('saved 43210 2026-12-10')).toBeVisible()

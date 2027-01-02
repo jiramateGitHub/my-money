@@ -1,6 +1,29 @@
 import { test,expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+test('manual entry can type, clear and select a unique title from history',async({page})=>{
+  await page.setViewportSize({width:360,height:740})
+  await page.goto('/e2e/harness.html?view=expense&state=title-history')
+  const title=page.getByRole('combobox',{name:/^ชื่อรายการ/})
+  await title.fill('ร้านข้าว')
+  const option=page.getByRole('option',{name:'ร้านข้าวประจำ'})
+  await expect(option).toHaveCount(1)
+  await expect(page.getByRole('option',{name:'ร้านกาแฟ'})).toHaveCount(0)
+  await title.press('ArrowDown')
+  await title.press('Enter')
+  await expect(title).toHaveValue('ร้านข้าวประจำ')
+  await page.getByRole('button',{name:'ล้างชื่อ'}).click()
+  await expect(title).toBeFocused()
+  await expect(title).toHaveValue('')
+  await page.getByRole('button',{name:'เลือกจากประวัติ'}).click()
+  await expect(page.getByRole('option',{name:'ร้านกาแฟ'})).toBeVisible()
+  await title.press('Escape')
+  await expect(page.getByRole('dialog',{name:'เพิ่มรายการ'})).toBeVisible()
+  await expect(title).toHaveAttribute('aria-expanded','false')
+  await title.fill('ตั้งชื่อเอง')
+  await expect(title).toHaveValue('ตั้งชื่อเอง')
+})
+
 const open=async(page:Page)=>{
   await page.goto('/e2e/harness.html?view=expense')
   return (name:string)=>page.getByRole('button',{name,exact:true}).click()

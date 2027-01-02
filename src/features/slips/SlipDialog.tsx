@@ -9,12 +9,13 @@ import type { PlanningCommand } from '../planning/repository'
 import type { EntryChange } from '../transactions/repository'
 import { makeFields, suggestCategory, type Entry } from '../transactions/domain'
 import { defaultTransferId } from '../transactions/entryPresentation'
+import { EntryTitleField, type TitleHistory } from '../transactions/EntryTitleField'
 import { bankNames, classify, referenceHash, type SlipRead } from './domain'
 import { checkSlip } from './repository'
 import './slips.css'
 
-type Props={
-  uid:string;workspace:Workspace;history:Entry[];events:Occurrence[]
+type Props=TitleHistory&{
+  uid:string;workspace:Workspace;events:Occurrence[]
   save:(change:EntryChange)=>Promise<void>
   pay:(command:PlanningCommand)=>Promise<void>
   link:(hash:string,time:string,entry:Entry)=>Promise<void>
@@ -151,7 +152,7 @@ export function SlipDialog(props:Props){
 
 type Kind='income'|'expense'|'payment'|'self'
 type ReviewProps=Props&{read:SlipRead;reading:boolean;readStatus:ReactNode;busy:boolean;setBusy:(busy:boolean)=>void;done:()=>void;skip:()=>void;repeated:boolean}
-function Review({workspace:ws,history,events,read,reading,readStatus,uid,save,pay,link,check=checkSlip,busy,setBusy,done,skip,repeated}:ReviewProps){
+function Review({workspace:ws,history,loadHistory,historyLoading,historyMessage,events,read,reading,readStatus,uid,save,pay,link,check=checkSlip,busy,setBusy,done,skip,repeated}:ReviewProps){
   const predicted=classify(read.sender,read.payee,read.toBank)
   const sourceName=bankNames[read.code]
   const fallbackTitle='โอนเงิน '+sourceName
@@ -248,7 +249,8 @@ function Review({workspace:ws,history,events,read,reading,readStatus,uid,save,pa
           <option value="expense">รายจ่าย</option><option value="payment">ชำระบัตร / หนี้ / Pay Later</option><option value="self">โอนระหว่างบัญชีตัวเอง</option><option value="income">รายรับ</option></select></label>
         {kind==='self'?<p className="notice full">{predicted==='self'?'อาจเป็นการโอนให้ตัวเอง · ':''}ตรวจบัญชีปลายทางอีกครั้ง หากเป็นบัญชีของคุณให้ข้ามใบนี้ หากโอนให้ผู้อื่นให้เปลี่ยนประเภทรายการ</p>:<>
           {predicted!==kind&&predicted!=='expense'&&<label className="checkline full"><input required type="checkbox"/>ยืนยันว่าไม่ใช่{predicted==='payment'?'การชำระหนี้':'การโอนให้ตัวเอง'}</label>}
-          {normal?<><label className="field full">ชื่อรายการ (ไม่บังคับ)<input value={title} maxLength={120} placeholder={fallbackTitle} onChange={e=>setTitle(e.target.value)}/></label>
+          {normal?<><EntryTitleField type={kind} history={history} loadHistory={loadHistory} historyLoading={historyLoading} historyMessage={historyMessage}
+            value={title} placeholder={fallbackTitle} onChange={setTitle}/>
             <label className="field full">หมวดหมู่{!category&&suggestion?' · แนะนำจากประวัติ':''}<select value={cat} onChange={e=>{setCategory(e.target.value);setSub('')}}>
               <option value="">เลือกหมวดหมู่</option>{ws.categories.items.filter(c=>!c.archived&&c.type===kind).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             {!!children.length&&<label className="field full">หมวดย่อย<select value={subId} onChange={e=>{setCategory(cat);setSub(e.target.value)}}><option value="">ไม่ระบุ</option>{children.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}

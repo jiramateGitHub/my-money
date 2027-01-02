@@ -187,6 +187,12 @@ strong { font-weight:650; }
   outline-offset:-1px;
 }
 .field input::placeholder,.field textarea::placeholder { color:var(--muted);opacity:1; }
+.entry-title-control { position:relative;min-width:0; }
+.field .entry-title-control input { padding-inline-end:var(--target); }
+.field .entry-title-control.has-value input { padding-inline-end:calc(2 * var(--target)); }
+.entry-title-buttons { display:flex;position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%); }
+.entry-title-buttons .icon-button { height:min(var(--target),var(--input-height));border:0;background:transparent;color:var(--muted); }
+.entry-title-popup .select-option { width:100%; }
 .field .color-input { padding:5px var(--space-2); }
 .form-grid { display:grid;align-items:start; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
 .form-grid .full { grid-column:1/-1; }
@@ -1211,7 +1217,7 @@ strong { font-weight:650; }
   .monthly-row .checkline { grid-column:1; }
   .monthly-grid { gap:10px 6px; }
   .monthly-income .select-trigger { padding-inline:var(--space-2);gap:var(--space-1); }
-  .monthly-income .field input:not([type=checkbox]) { padding-inline:7px; }
+  .monthly-income .field input:not([type=checkbox],.entry-title-control input) { padding-inline:7px; }
   .monthly-row .date-field { grid-column:1; }
   .monthly-row .field { font-size:var(--caption); }
   .monthly-income .select-trigger { font-size:var(--label); }

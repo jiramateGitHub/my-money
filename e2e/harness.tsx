@@ -68,6 +68,13 @@ const historyData={
 }
 const calendar=location.search.includes('view=calendar')
 const state=new URLSearchParams(location.search).get('state')
+const titleHistory:Entry[]=state==='title-history'?[{
+  ...historyData.entries[0],id:'usual-lunch',title:'ร้านข้าวประจำ',occurrenceId:null,planningRelevant:false,
+},{
+  ...historyData.entries[0],id:'usual-lunch-again',title:'ร้านข้าวประจำ',occurrenceId:null,planningRelevant:false,
+},{
+  ...historyData.entries[0],id:'coffee',title:'ร้านกาแฟ',occurrenceId:null,planningRelevant:false,
+}]:[]
 if(state==='observe-ledger'){
   client.getQueryCache().subscribe(event=>{
     if(event.query.queryKey[2]==='transactions'&&(event.type==='observerAdded'||event.type==='observerRemoved')){
@@ -132,7 +139,7 @@ function Harness(){
   return <main className="page-content">
     <p className="small muted">ชุดทดสอบแยก ไม่เชื่อมบัญชีจริง</p>
     {view==='settings'&&<SettingsPage uid="test" accountEmail="demo@example.invalid" data={workspace} refreshedAt={Date.now()} refresh={()=>{}} refreshing={state==='refreshing'}/>}
-    {view==='slips'&&!notice&&<SlipDialog uid="test" workspace={workspace} events={[...events.values()]} history={[]}
+    {view==='slips'&&!notice&&<SlipDialog uid="test" workspace={workspace} events={[...events.values()]} history={titleHistory}
       check={async()=>({duplicate:false,matches:[]})} close={()=>{}}
       link={async()=>setNotice('linked')} pay={async()=>setNotice('paid')}
       save={async change=>setNotice('saved '+change.fields.amountMinor+' '+change.fields.date)}/>}
@@ -173,7 +180,7 @@ function Harness(){
       restoreBackup:async()=>{setNotice('กู้คืนจำลอง');return 1},
     }}/>}
     {state==='retry-save'&&<output data-testid="save-attempts">{saveAttempts}</output>}
-    {view==='expense'&&!(state==='retry-save'&&notice)&&<EntryEditor workspace={workspace} history={[]} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice(current=>state==='retry-save'&&current?current:'ปิดฟอร์ม')} save={saveExpense} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}
+    {view==='expense'&&!(state==='retry-save'&&notice)&&<EntryEditor workspace={workspace} history={titleHistory} type="expense" lastExpenseTripId={null} planning={planning} onClose={()=>setNotice(current=>state==='retry-save'&&current?current:'ปิดฟอร์ม')} save={saveExpense} saveMany={async()=>{}} saveOrigin={async()=>{setNotice('บันทึกผ่อนจำลอง')}} savePayLater={async()=>{setNotice('บันทึก Pay Later จำลอง')}} loadHistory={()=>{}} historyLoading={false} historyMessage=""/>}
     {view==='paylater'&&<PayLaterEditor workspace={workspace} data={planning} methodId="spay" onClose={()=>setNotice('ปิด Pay Later')} save={async(_id,rows)=>{setNotice('บันทึก '+rows.length+' เดือน')}}/>}
     {view==='history'&&<UpcomingPanel uid="test" workspace={workspace} data={historyData} events={buildOccurrences(historyData,workspace,today)} month={month} onMonth={()=>{}} save={async cmd=>{if(cmd.kind==='payment')setNotice('จ่ายจำลอง '+cmd.amount);if(cmd.kind==='statement')setNotice(cmd.remove?'ลบบิลจำลอง':'แก้บิลจำลอง')}} busy={false}/>}
     {view==='due'&&<UpcomingPanel uid="test" workspace={workspace} data={planning} events={events} month={today.slice(0,7)} onMonth={()=>{}} save={async()=>{}} busy={false}/>}

@@ -3,13 +3,13 @@ import { useLayoutEffect, useRef, useState } from 'react'
 const viewportGutter = 8
 const anchorGap = 6
 
-export function useAnchoredPopover(disabled: boolean, { minWidth, maxWidth = Infinity, maxHeight = Infinity, centerIfClipped = false }: {
+export function useAnchoredPopover<Anchor extends HTMLElement = HTMLButtonElement>(disabled: boolean, { minWidth, maxWidth = Infinity, maxHeight = Infinity, centerIfClipped = false }: {
   minWidth: number
   maxWidth?: number
   maxHeight?: number
   centerIfClipped?: boolean
 }) {
-  const trigger = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<Anchor>(null)
   const popup = useRef<HTMLDivElement>(null)
   const [expanded, setOpen] = useState(false)
   const open = expanded && !disabled

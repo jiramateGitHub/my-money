@@ -1,4 +1,5 @@
 import { MonthlyIncomeEditor } from './MonthlyIncomeEditor'
+import { EntryTitleField } from './EntryTitleField'
 import { PayLaterEditor } from './PayLaterEditor'
 import type { MonthlyDraft } from './MonthlyIncomeEditor'
 import { AmountField } from '../../components/AmountField'
@@ -43,6 +44,7 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,p
   const [plans,setPlans]=useState<Partial<Record<CreditMode,OriginFormState>>>({})
   const [initial]=useState(()=>({draft,amount}))
   const [planEdited,setPlanEdited]=useState(false)
+  const changeOrigin=(patch:Partial<OriginFormState>)=>{setPlanEdited(true);setOrigin(old=>({...old,...patch}))}
   const [otherType,setOtherType]=useState<{draft:EntryDraft;amount:string;channel:Channel;creditMode:CreditMode;changed:boolean}>()
   const baseline=original||convertScenario?initial.draft:initialEntryDraft(workspace,draft.type,undefined,initial.draft.date,lastExpenseTripId)
   const changed=amount!==initial.amount||JSON.stringify(draft)!==JSON.stringify(baseline)
@@ -109,7 +111,8 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,p
     setChannel(next)
     setCreditMode(mode)
   }
-  if(monthly)return <MonthlyIncomeEditor workspace={workspace} draft={draft} initialAmount={amount} resume={monthlyDraft} discardMessage={discardMessage} onSingle={values=>{setMonthlyDraft(values);setMonthly(false)}} onClose={onClose} onDismiss={onDismiss} save={saveMany}/>
+  const titleHistory={history,loadHistory,historyLoading,historyMessage}
+  if(monthly)return <MonthlyIncomeEditor titleHistory={titleHistory} workspace={workspace} draft={draft} initialAmount={amount} resume={monthlyDraft} discardMessage={discardMessage} onSingle={values=>{setMonthlyDraft(values);setMonthly(false)}} onClose={onClose} onDismiss={onDismiss} save={saveMany}/>
   if(!original&&!income&&(payLater||channel==='paylater')&&planning&&savePayLater)return <PayLaterEditor workspace={workspace} data={planning} onBack={payLater?()=>setPayLater(false):undefined} discardMessage={discardMessage} onClose={onClose} onDismiss={onDismiss} save={savePayLater}/>
   const modes=<>
       <div className="entry-type full" role="group" aria-label="ประเภทรายการ">{(['income','expense'] as const).map(value=><button key={value} type="button" className={'button '+(draft.type===value?'primary':'')} disabled={!!convertScenario||!!original?.replacesIncome&&value==='expense'} aria-pressed={draft.type===value} onClick={()=>changeType(value)}>{value==='income'?'รายรับ':'รายจ่าย'}</button>)}</div>
@@ -128,7 +131,9 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,p
       {original?<p className="notice full">แปลงรายการเดิม {money(original.amountMinor)} เป็นผ่อนสินค้า โดยแทนยอดเดิมและสร้างแผนใหม่</p>:<>
       {modes}
       </>}
-      <OriginFields entry workspace={workspace} kind={originKind} form={origin} onChange={patch=>{setPlanEdited(true);setOrigin(old=>({...old,...patch}))}}/>
+      <OriginFields entry workspace={workspace} kind={originKind} form={origin} onChange={changeOrigin}
+        titleField={<EntryTitleField {...titleHistory} type="expense" label={originKind==='cashAdvance'?'ชื่อรายการ':'สินค้าหรือรายการ'} required value={origin.title}
+          placeholder={originKind==='cashAdvance'?'เช่น เงินกู้ซ่อมบ้าน':'เช่น โทรศัพท์มือถือ'} onChange={title=>changeOrigin({title})}/>}/>
     </div>
   </Editor>
   const recent=!convertScenario&&!original&&<details className="full subsection repeat-section"><summary>ใช้รายการล่าสุด</summary><SearchSelect label="ใช้รายการล่าสุด" value="" options={repeats.map(e=>({value:e.id,label:e.title+' · '+money(e.amountMinor)}))} onChange={id=>{const entry=repeats.find(e=>e.id===id);if(entry){const next=repeatDraft(entry,workspace);setChannel(next.treatment==='cardPurchase'?'credit':'cash');setCreditMode('full');setDateMovedBack(false);setDraft({...next,tripId:draft.tripId});setAmount(minorInput(next.amountMinor))}}} placeholder="เลือกรายการเดิม (ไม่บังคับ)" disabled={!repeats.length}/><div className="repeat-help"><span className="small muted">กรอกข้อมูลเดิมให้ ไม่บันทึกอัตโนมัติ</span><button className="button ghost compact" type="button" disabled={historyLoading} onClick={loadHistory}>ประวัติเดือนก่อน</button></div>{historyMessage&&<p className="small error-text" role="status">{historyMessage}</p>}</details>
@@ -141,7 +146,8 @@ export function EntryEditor({workspace,history,original,type,lastExpenseTripId,p
       {!income&&draft.tripId&&<p className="notice full">ทริป {trips.find(t=>t.id===draft.tripId)?.name} <button className="button compact" type="button" onClick={()=>patch({tripId:null})}>เอาทริปออก</button></p>}
       {!!repeats.length&&recent}
       <AmountField primary initialFocus label="จำนวนเงิน (บาท)" value={amount} onChange={setAmount}/>
-      <label className="field full"><span className="required-label">ชื่อรายการ</span><input required maxLength={120} value={draft.title} onChange={e=>patch({title:e.target.value})} placeholder={income?'เช่น เงินเดือน หรือรายได้เสริม':'เช่น ค่าอาหารกลางวัน'}/></label>
+      <EntryTitleField {...titleHistory} type={draft.type} required value={draft.title} onChange={title=>patch({title})}
+        placeholder={income?'เช่น เงินเดือน หรือรายได้เสริม':'เช่น ค่าอาหารกลางวัน'}/>
       <div className="full"><SearchSelect label="หมวดหมู่" required value={draft.categoryId} options={categories.map(c=>({value:c.id,label:c.icon+' '+c.name+(c.archived?' (เก็บถาวร)':'')}))} onChange={categoryId=>patch({categoryId,subcategoryId:null})}/></div>
       {suggestion&&suggested&&(suggestion.categoryId!==draft.categoryId||suggestion.subcategoryId!==draft.subcategoryId)&&<div className="full suggestion"><div><strong>แนะนำจากประวัติ</strong><p className="small">{suggested.name}{suggestion.subcategoryId?' / '+(suggested.children.find(c=>c.id===suggestion.subcategoryId)?.name??''):''}</p></div><button type="button" className="button compact" onClick={()=>patch(suggestion)}>เลือกใช้</button></div>}
       <DatePicker label="วันที่รายการ" value={draft.date} onChange={changeDate}/>

@@ -1,6 +1,6 @@
 import { AmountField } from '../../components/AmountField'
 import { tripLabel } from '../settings/schema'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { DatePicker } from '../../components/DatePicker'
 import { SearchSelect } from '../../components/SearchSelect'
 import { dateLabel } from '../../lib/dates'
@@ -15,7 +15,7 @@ import type { OriginFormState } from './originForm'
 
 const modes={zero:'ผ่อน 0%',fixed:'ยอดผ่อนตามธนาคาร',flat:'ดอกเบี้ยคงที่',reducing:'ลดต้นลดดอก',custom:'ตารางชำระเอง'}
 
-export function OriginFields({workspace,kind,form,onChange,entry=false}:{entry?:boolean;workspace:Workspace;kind:'installmentPurchase'|'cashAdvance';form:OriginFormState;onChange:(patch:Partial<OriginFormState>)=>void}){
+export function OriginFields({workspace,kind,form,onChange,entry=false,titleField}:{entry?:boolean;workspace:Workspace;kind:'installmentPurchase'|'cashAdvance';form:OriginFormState;onChange:(patch:Partial<OriginFormState>)=>void;titleField?:ReactNode}){
   const [issue,setIssue]=useState('')
   const categories=workspace.categories.items.filter(c=>c.type==='expense'&&!c.archived)
   const category=categories.find(c=>c.id===form.categoryId)
@@ -25,7 +25,7 @@ export function OriginFields({workspace,kind,form,onChange,entry=false}:{entry?:
     try{return schedulePreview(originTerms(form,kind))}catch{return null}
   },[form,kind])
   return <div className="form-grid origin-form">
-    <label className="field full">{kind==='cashAdvance'?'ชื่อรายการ':'สินค้าหรือรายการ'} *<input required maxLength={120} placeholder={kind==='cashAdvance'?'เช่น เงินกู้ซ่อมบ้าน':'เช่น โทรศัพท์มือถือ'} value={form.title} onChange={e=>onChange({title:e.target.value})}/></label>
+    {titleField??<label className="field full">{kind==='cashAdvance'?'ชื่อรายการ':'สินค้าหรือรายการ'} *<input required maxLength={120} placeholder={kind==='cashAdvance'?'เช่น เงินกู้ซ่อมบ้าน':'เช่น โทรศัพท์มือถือ'} value={form.title} onChange={e=>onChange({title:e.target.value})}/></label>}
     <AmountField initialFocus={entry} label={kind==='cashAdvance'?'ยอดถอน (บาท)':'ยอดซื้อ (บาท)'} value={form.amount} onChange={amount=>onChange({amount})}/>
     <DatePicker label={kind==='cashAdvance'?'วันที่ถอน':'วันที่ซื้อ'} value={form.date} onChange={date=>onChange({date})}/>
     <div className="full"><SearchSelect label="หมวดหมู่" required value={form.categoryId} options={categories.map(c=>({value:c.id,label:c.icon+' '+c.name}))} onChange={categoryId=>onChange({categoryId,subcategoryId:''})}/></div>
