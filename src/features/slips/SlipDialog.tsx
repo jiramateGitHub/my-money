@@ -161,7 +161,8 @@ function Review({workspace:ws,history,loadHistory,historyLoading,historyMessage,
   const [dateDraft,setDate]=useState<string>()
   const amount=amountDraft??read.amount
   const date=dateDraft??read.date
-  const [time,setTime]=useState(read.time)
+  const [timeDraft,setTime]=useState<string>()
+  const time=timeDraft??read.time
   const [ref,setRef]=useState(read.qr||read.printed)
   const [title,setTitle]=useState(read.payee.slice(0,120))
   const [category,setCategory]=useState('')

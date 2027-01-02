@@ -4,18 +4,19 @@ import { parseMinor } from '../../lib/money'
 const thaiMonths='มค กพ มีค เมย พค มิย กค สค กย ตค พย ธค'.split(' ')
 const fullThaiMonths='มกราคม กุมภาพันธ์ มีนาคม เมษายน พฤษภาคม มิถุนายน กรกฎาคม สิงหาคม กันยายน ตุลาคม พฤศจิกายน ธันวาคม'.split(' ')
 const englishMonths='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
-export function slipDate(value:string){
+export function slipTimestamp(value:string){
   const text=value.normalize('NFKC').trim().toLowerCase().replace(/[๐-๙]/g,digit=>String(digit.charCodeAt(0)-0x0e50))
-  const m=/^(?:(?:วันที่|date)\s*:?\s*)?(\d{1,2})\s*([ก-๛a-z.,\s]+?)\s*(\d{4}|\d{2})(?:\s*[-–|,]?\s*(?:เวลา\s*)?(?:[01]?\d|2[0-3])[:.][0-5]\d\s*(?:น\.?)?)?$/.exec(text)
-  if(!m)return ''
+  const m=/^(?:(?:วันที่|date)\s*:?\s*)?(\d{1,2})\s*([ก-๛a-z.,\s]+?)\s*(\d{4}|\d{2})(?:\s*[-–|,]?\s*(?:เวลา\s*)?((?:[01]?\d|2[0-3])[:.][0-5]\d)\s*(?:น\.?)?)?$/.exec(text)
+  if(!m)return null
   const monthText=m[2].replace(/[.,\s]/g,'')
   const thaiMonth=Math.max(thaiMonths.indexOf(monthText),fullThaiMonths.indexOf(monthText))+1
   const month=thaiMonth||englishMonths.indexOf(monthText)+1
   const printedYear=Number(m[3])
-  if(!month||(m[3].length===2&&!thaiMonth))return ''
+  if(!month||(m[3].length===2&&!thaiMonth))return null
   const year=m[3].length===2?printedYear+2500-543:printedYear>=2500?printedYear-543:printedYear
   const date=year+'-'+String(month).padStart(2,'0')+'-'+m[1].padStart(2,'0')
-  return year>=2000&&year<=2099&&isoDate.safeParse(date).success?date:''
+  if(year<2000||year>2099||!isoDate.safeParse(date).success)return null
+  return {date,time:m[4]?.length===5?m[4].replace('.',':'):''}
 }
 export function slipMoney(value:string){
   const raw=value.trim()

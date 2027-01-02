@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { classify, miniQr, referenceHash, slipDate, slipMoney } from './domain'
+import { classify, miniQr, referenceHash, slipTimestamp, slipMoney } from './domain'
 
 it('accepts a K PLUS reference only with matching lengths, bank and checksum',()=>{
   const payload='00390006000001010300402181111111111111111115102TH91043882'
@@ -26,18 +26,17 @@ it('keeps satang and rejects ambiguous amounts',()=>{
   for(const bad of ['4.2','1,2.30','42722','-1.20','50O.00','0.00 12.00'])expect(slipMoney(bad)).toBe('')
 })
 it('normalizes Buddhist dates and leaves ambiguous dates for review',()=>{
-  expect(slipDate('26 ธ. ค. 69')).toBe('2026-12-26')
-  expect(slipDate('1 ม.ค. 2569')).toBe('2026-01-01')
-  expect(slipDate('วันที่ ๒๖ ธ ค ๖๙ - ๑๕:๓๐ น.')).toBe('2026-12-26')
-  expect(slipDate('26 ธันวาคม 2569 เวลา 15.30 น.')).toBe('2026-12-26')
-  expect(slipDate('26 Dec 2026 15:30')).toBe('2026-12-26')
-  expect(slipDate('10 ธ . ค , 69 15:30')).toBe('2026-12-10')
-  expect(slipDate('31 ก.พ. 69')).toBe('')
-  expect(slipDate('26 5.A. 69')).toBe('')
-  expect(slipDate('26 Dec 69')).toBe('')
-  expect(slipDate('03/04/69')).toBe('')
-  expect(slipDate('26 ธ.ค. 69 25:30')).toBe('')
-  expect(slipDate('26 ธ.ค. 69 27 ธ.ค. 69')).toBe('')
+  expect(slipTimestamp('26 ธ. ค. 69')).toEqual({date:'2026-12-26',time:''})
+  expect(slipTimestamp('1 ม.ค. 2569')).toEqual({date:'2026-01-01',time:''})
+  expect(slipTimestamp('วันที่ ๒๖ ธ ค ๖๙ - ๑๕:๓๐ น.')).toEqual({date:'2026-12-26',time:'15:30'})
+  expect(slipTimestamp('26 ธันวาคม 2569 เวลา 15.30 น.')).toEqual({date:'2026-12-26',time:'15:30'})
+  expect(slipTimestamp('26 Dec 2026 15:30')).toEqual({date:'2026-12-26',time:'15:30'})
+  expect(slipTimestamp('10 ธ . ค , 69 15:30')).toEqual({date:'2026-12-10',time:'15:30'})
+  expect(slipTimestamp('3 ม.ค. 70 07:45 น.')).toEqual({date:'2027-01-03',time:'07:45'})
+  expect(slipTimestamp('3 ม.ค. 70 7:45 น.')).toEqual({date:'2027-01-03',time:''})
+  for(const bad of ['31 ก.พ. 69','26 5.A. 69','26 Dec 69','03/04/69','26 ธ.ค. 69 25:30','26 ธ.ค. 69 27 ธ.ค. 69']){
+    expect(slipTimestamp(bad)).toBeNull()
+  }
 })
 it('routes possible internal transfers and Pay Later separately',()=>{
   expect(classify('นาย ก','นายก')).toBe('self')

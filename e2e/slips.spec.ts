@@ -90,11 +90,11 @@ test('retrying the same slip fills missing OCR fields and preserves edits even a
       if(++opened===1)throw Error('language load failed')
       return {close(){},async read(file,retry){
         if(file.name!=='retry.png'||!retry)throw Error('expected retry of the original file')
-        if(!retry.previous)return {code:'004',amount:'',date:'',time:'15:30',bank:'กสิกรไทย',heading:'โอนเงินสำเร็จ',
+        if(!retry.previous)return {code:'004',amount:'',date:'',time:'',bank:'กสิกรไทย',heading:'โอนเงินสำเร็จ',
           sender:'',payee:'',fee:'0.00',qr:'TEST00000012',printed:'TEST00000012'}
         if(++partialRetries===1)throw Error('worker failed during retry')
         if(opened!==3)throw Error('expected a fresh worker')
-        return {...retry.previous,amount:'427.22',date:'2026-12-10'}
+        return {...retry.previous,amount:'427.22',date:'2026-12-10',time:'15:30'}
       }}
     }
   `}))
@@ -115,6 +115,7 @@ test('retrying the same slip fills missing OCR fields and preserves edits even a
   await expect(amount).toHaveValue('432.10')
   await retry.click()
   await expect(date).toHaveValue('2026-12-10')
+  await expect(page.getByLabel('เวลา',{exact:true})).toHaveValue('15:30')
   await expect(amount).toHaveValue('432.10')
   await expect(retry).toHaveCount(0)
   await page.getByRole('button',{name:'ตรวจรายการซ้ำ'}).click()
